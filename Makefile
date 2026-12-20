@@ -42,7 +42,7 @@ fi
 @touch $(SIGNATURE)
 endef
 
-.PHONY: all sign size icon install uninstall cert clean
+.PHONY: all sign size icon dmg install uninstall cert clean
 
 all: $(SIGNATURE)
 
@@ -94,6 +94,15 @@ size: all
 	@n=$$(/usr/bin/stat -f %z $(EXE)); \
 	if [ $$n -gt $(MAX_SIZE) ]; then echo "FAIL: $$n B > $(MAX_SIZE) B budget"; exit 1; fi; \
 	echo "OK: $$n B <= $(MAX_SIZE) B budget"
+
+# Disk image for releases: the app plus a shortcut to /Applications.
+dmg: all
+	@/bin/rm -rf build/dmg build/MXLite.dmg && mkdir -p build/dmg
+	/usr/bin/ditto $(APP) build/dmg/MXLite.app
+	/bin/ln -s /Applications build/dmg/Applications
+	/usr/bin/hdiutil create -quiet -volname MXLite -srcfolder build/dmg -fs HFS+ -format ULMO build/MXLite.dmg
+	@/bin/rm -rf build/dmg
+	@/bin/ls -l build/MXLite.dmg
 
 install: all
 	/usr/bin/ditto $(APP) /Applications/MXLite.app

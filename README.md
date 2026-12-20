@@ -38,8 +38,8 @@ Quit Logi Options+ before using MXLite; the two would fight over the mouse.
 
 ## Install
 
-1. Download `MXLite.zip` from the [latest release](../../releases/latest) and unzip it.
-2. Move `MXLite.app` to `/Applications`.
+1. Download `MXLite.dmg` from the [latest release](../../releases/latest) and open it.
+2. Drag `MXLite.app` onto the `Applications` shortcut in the window.
 3. The app is not notarized by Apple, so macOS blocks it on first open. Either right-click the app and
    choose **Open**, or run:
    ```
@@ -68,6 +68,7 @@ Needs only the Xcode Command Line Tools.
 make            # builds build/MXLite.app, ad-hoc signed
 make size       # prints the size and checks the budget
 make install    # copies it to /Applications
+make dmg        # builds build/MXLite.dmg for a release
 ```
 
 An ad-hoc signed app loses its Input Monitoring grant every time it is rebuilt. `make cert` creates a
