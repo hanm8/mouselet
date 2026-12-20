@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 CC    := /usr/bin/clang
 # Release builds pass VERSION=<tag without the v>; it goes into --version and Info.plist.
-VERSION ?= 0.3.0
+VERSION ?= 0.3.2
 
 CFLAGS  := -Oz -flto -std=c99 -Wall -Wextra -Wno-unused-parameter \
            -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
