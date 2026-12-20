@@ -15,7 +15,8 @@
 /* Action types; text forms in section 4.1. CLICK: arg = target CID. KEY: arg = vk, mods, label. */
 enum {
     ML_ACT_DEFAULT, ML_ACT_NONE, ML_ACT_CLICK, ML_ACT_KEY, ML_ACT_MISSION_CONTROL, ML_ACT_APP_EXPOSE,
-    ML_ACT_SHOW_DESKTOP, ML_ACT_DESKTOP_LEFT, ML_ACT_DESKTOP_RIGHT, ML_ACT_WHEEL_TOGGLE, ML_ACT_GESTURE
+    ML_ACT_SHOW_DESKTOP, ML_ACT_DESKTOP_LEFT, ML_ACT_DESKTOP_RIGHT, ML_ACT_WHEEL_TOGGLE, ML_ACT_GESTURE,
+    ML_ACT_HSCROLL   /* held: the wheel scrolls horizontally (buttons only) */
 };
 
 /* Modifier bits: same values as CGEventFlags / NSEventModifierFlags. */
@@ -70,7 +71,7 @@ int  ml_status_save(const char *id, const ml_status *s);
    -1 if cap is too small (48 always suffices). */
 int  ml_action_parse(const char *text, ml_action *a);
 int  ml_action_format(const ml_action *a, char *buf, int cap);
-/* 1 if any KEY / DESKTOP_LEFT / DESKTOP_RIGHT is bound to a button, or to a gesture while some
+/* 1 if any KEY / DESKTOP_LEFT / DESKTOP_RIGHT / HSCROLL is bound to a button, or to a gesture while some
    button is GESTURE. */
 int  ml_config_needs_post(const ml_config *c);
 const char *ml_dir(void);   /* data directory, no trailing slash, static storage; creates nothing */

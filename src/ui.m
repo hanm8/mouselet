@@ -65,13 +65,13 @@ static const struct { uint8_t kind, act, tag, g; int16_t x, w, h, y; const char 
     { K_POPUP,  A_DEV,     0,      0,  17, 300, 26,  13, NULL }, /* mouse picker, in V_NAME's place */
 };
 /* Popup items (section 7.3); the index is the item's tag. */
-static const struct { char name[24]; uint8_t type; uint16_t arg; } Item[12] = {
+static const struct { char name[25]; uint8_t type; uint16_t arg; } Item[13] = {
     { "Default", ML_ACT_DEFAULT, 0 }, { "Do nothing", ML_ACT_NONE, 0 },
     { "Middle click", ML_ACT_CLICK, 0x52 }, { "Back", ML_ACT_CLICK, 0x53 }, { "Forward", ML_ACT_CLICK, 0x56 },
     { "Mission Control", ML_ACT_MISSION_CONTROL, 0 }, { "App Expos\xC3\xA9", ML_ACT_APP_EXPOSE, 0 },
     { "Show Desktop", ML_ACT_SHOW_DESKTOP, 0 }, { "Desktop left", ML_ACT_DESKTOP_LEFT, 0 },
     { "Desktop right", ML_ACT_DESKTOP_RIGHT, 0 }, { "Toggle wheel mode", ML_ACT_WHEEL_TOGGLE, 0 },
-    { "Gesture (hold and move)", ML_ACT_GESTURE, 0 }
+    { "Gesture (hold and move)", ML_ACT_GESTURE, 0 }, { "Horizontal scroll (hold)", ML_ACT_HSCROLL, 0 }
 };
 static const struct { uint16_t cid; char s[18]; } BName[] = {
     { 0x0052, "Middle button" }, { 0x0053, "Back button" }, { 0x0056, "Forward button" },
@@ -276,10 +276,10 @@ static void fill(int i)
     int sel = a->type == ML_ACT_CLICK && a->arg == cid ? 0 : -1;   /* own function == Default */
     char t[64], *o;
     const char *k = key_name(a->arg);
-    for (int j = 0; j < 12 && sel < 0; j++)
+    for (int j = 0; j < 13 && sel < 0; j++)
         if (Item[j].type == a->type && Item[j].arg == a->arg) sel = j;
     [p removeAllItems];
-    for (int j = 0; j < 12; j++)
+    for (int j = 0; j < 13; j++)
         if ((i < NG || (G_ITEMS >> j & 1)) && (j != 10 || St.ss_feature) &&
             (!Item[j].arg || Item[j].arg != cid))
             item(p, Item[j].name, j);

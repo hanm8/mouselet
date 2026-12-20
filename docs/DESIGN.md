@@ -296,7 +296,7 @@ Action grammar:
 
 ```
 default | none | mission_control | app_expose | show_desktop | desktop_left | desktop_right
-| wheel_toggle | gesture
+| wheel_toggle | gesture | horizontal_scroll
 | click:left | click:right | click:middle | click:back | click:forward
 | key:<mods>:<vk>:<label>
 ```
@@ -571,6 +571,7 @@ an action fires once, on press.
 | `desktop_left` / `desktop_right` | daemon | `CGSGetSymbolicHotKeyValue(79 / 81, &ke, &vk, &mods)`; if it returns 0 and `vk != 0xFFFF` post that key with those flags, else post vk 123 / 124 with flags 0x840000 |
 | `key:m:vk:label` | daemon | post key down then key up with flags from `m` |
 | `wheel_toggle` | daemon | set `WHEEL_TOGGLE`; in `work()`: #11 (or #13), then #12 (or #14) with mode `1` if it was 2, `2` if it was 1, other params 0 |
+| `horizontal_scroll` | daemon | held button: a session event tap on scroll-wheel events (made on first press, enabled only while held) moves delta, fixed-point and point deltas from axis 1 to axis 2; needs Accessibility |
 | `gesture` | daemon | see below |
 
 If `CoreDockSendNotification` cannot be resolved, fall back to posting symbolic hotkey 32 / 33 / 36 the same
@@ -677,6 +678,7 @@ Items, in order, with the action each writes:
 | `Desktop right` | `desktop_right` | yes | yes |
 | `Toggle wheel mode` | `wheel_toggle` | yes, if `ss_feature != 0` | yes, if `ss_feature != 0` |
 | `Gesture (hold and move)` | `gesture` | yes | no |
+| `Horizontal scroll (hold)` | `horizontal_scroll` | yes | no |
 | `Keystroke: <shown>` | the current `key:` action | only if current action is `key:` | same |
 | `Record keystroke…` | starts recording | yes | yes |
 

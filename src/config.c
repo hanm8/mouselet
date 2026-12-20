@@ -14,9 +14,9 @@
 
 /* Fixed-size string tables (no pointers, so no rebase fixups). act_names[ML_ACT_*], then the five
    CLICK forms in click_cids order. */
-static const char act_names[16][16] = { "default", "none", "", "", "mission_control", "app_expose",
-    "show_desktop", "desktop_left", "desktop_right", "wheel_toggle", "gesture", "click:left", "click:right",
-    "click:middle", "click:back", "click:forward" };
+static const char act_names[17][18] = { "default", "none", "", "", "mission_control", "app_expose",
+    "show_desktop", "desktop_left", "desktop_right", "wheel_toggle", "gesture", "horizontal_scroll",
+    "click:left", "click:right", "click:middle", "click:back", "click:forward" };
 static const uint16_t click_cids[5] = { 0x0050, 0x0051, 0x0052, 0x0053, 0x0056 };
 static const char mod_names[5][6] = { "cmd", "shift", "alt", "ctrl", "fn" };
 static const uint32_t mod_bits[5] = { ML_MOD_CMD, ML_MOD_SHIFT, ML_MOD_ALT, ML_MOD_CTRL, ML_MOD_FN };
@@ -145,8 +145,8 @@ int ml_action_parse(const char *t, ml_action *a)
     size_t ll;
     memset(a, 0, sizeof *a);
     if ((i = LOOKUP(t, act_names)) >= 0) {
-        a->type = i > ML_ACT_GESTURE ? ML_ACT_CLICK : (uint8_t)i;
-        a->arg = i > ML_ACT_GESTURE ? click_cids[i - ML_ACT_GESTURE - 1] : 0;
+        a->type = i > ML_ACT_HSCROLL ? ML_ACT_CLICK : (uint8_t)i;
+        a->arg = i > ML_ACT_HSCROLL ? click_cids[i - ML_ACT_HSCROLL - 1] : 0;
         return 0;
     }
     if (strncmp(t, "key:", 4)) return -1;
@@ -173,11 +173,11 @@ int ml_action_parse(const char *t, ml_action *a)
 int ml_action_format(const ml_action *a, char *buf, int cap)
 {
     char tmp[48], m[24] = "", *o = m;
-    const char *s = a->type < 11 && act_names[a->type][0] ? act_names[a->type] : "default";
+    const char *s = a->type <= ML_ACT_HSCROLL && act_names[a->type][0] ? act_names[a->type] : "default";
     int n;
     if (a->type == ML_ACT_CLICK) {
         for (int i = 0; i < 5; i++)
-            if (click_cids[i] == a->arg) s = act_names[ML_ACT_GESTURE + 1 + i];
+            if (click_cids[i] == a->arg) s = act_names[ML_ACT_HSCROLL + 1 + i];
     } else if (a->type == ML_ACT_KEY && a->arg <= 127) {
         for (int i = 0; i < 5; i++)
             if (a->mods & mod_bits[i]) o = stpcpy(stpcpy(o, o > m ? "+" : ""), mod_names[i]);
@@ -200,9 +200,10 @@ void ml_config_defaults(ml_config *c)
     for (int i = 0; i < ML_G_COUNT; i++) c->gesture[i].type = ML_ACT_NONE;
 }
 
-#define GESTURE_OK(a) ((a).type != ML_ACT_DEFAULT && (a).type != ML_ACT_CLICK && (a).type != ML_ACT_GESTURE)
+#define GESTURE_OK(a) ((a).type != ML_ACT_DEFAULT && (a).type != ML_ACT_CLICK && \
+                       (a).type != ML_ACT_GESTURE && (a).type != ML_ACT_HSCROLL)
 #define NEEDS_POST(a) ((a).type == ML_ACT_KEY || (a).type == ML_ACT_DESKTOP_LEFT || \
-                       (a).type == ML_ACT_DESKTOP_RIGHT)
+                       (a).type == ML_ACT_DESKTOP_RIGHT || (a).type == ML_ACT_HSCROLL)
 
 /* The scalar keys of section 4.1 plus `menubar` (section 12.3), in file order; they are the first
    CFG_N ints of ml_config. Index CFG_WHEEL takes a wheel name instead of a number. */

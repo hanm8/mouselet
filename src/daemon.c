@@ -28,6 +28,7 @@ enum { REPROG, DPI, WHEEL, WDS, BATT, SS, NFEAT };
 /* An action without its label (the daemon never needs it); actions.c has the same struct. */
 typedef struct { uint8_t type; uint16_t arg; uint32_t mods; } act;
 extern void ml_action_run(const act *a);
+extern void ml_hscroll(int on);
 
 struct mouse {
     IOHIDDeviceRef dev;             /* retained; 0 = free slot */
@@ -40,7 +41,7 @@ struct mouse {
     unsigned seq;                   /* match order, for `devices` */
     uint16_t dpi_list[8];           /* discrete DPI list when no step */
     uint8_t last[20];               /* last 0x11 report, r[0] = 0x11 */
-    uint16_t held[4], g_cid, fid[NFEAT];   /* held .. raw_ok: cleared together by clear_features() */
+    uint16_t held[4], g_cid, hs_cid, fid[NFEAT];   /* held .. raw_ok: cleared together by clear_features() */
     uint8_t f[NFEAT], dpi_n;
     uint8_t clicks;                 /* bit c - 0x50: control c exists (click: targets 0x50..0x56) */
     uint8_t raw_ok;                 /* bit k: st.buttons[k] supports rawXY */
@@ -91,6 +92,13 @@ static void run_act(struct mouse *m, const act *a) {
         ml_action_run(a);
 }
 
+/* Ends a held horizontal scroll (release, reassignment, disconnect). */
+static void hs_stop(struct mouse *m) {
+    if (!m->hs_cid) return;
+    m->hs_cid = 0;
+    ml_hscroll(0);
+}
+
 /* Up to 4 diverted controls held: a press runs its action or starts a gesture, the release ends it. */
 static void ev_buttons(struct mouse *m, const uint8_t *r) {
     uint16_t now[4];
@@ -99,7 +107,10 @@ static void ev_buttons(struct mouse *m, const uint8_t *r) {
     for (i = 0; i < 4; i++) {
         for (k = 0; k < m->st.nbuttons && m->st.buttons[k] != now[i]; k++) ;
         if (!now[i] || has(m->held, now[i]) || k == m->st.nbuttons) continue;
-        if (m->btn[k].type != ML_ACT_GESTURE)
+        if (m->btn[k].type == ML_ACT_HSCROLL) {
+            m->hs_cid = now[i];
+            ml_hscroll(1);
+        } else if (m->btn[k].type != ML_ACT_GESTURE)
             run_act(m, &m->btn[k]);
         else if (!m->g_cid) {
             m->g_cid = now[i];
@@ -110,6 +121,7 @@ static void ev_buttons(struct mouse *m, const uint8_t *r) {
         if (!m->g_fired) run_act(m, &m->gest[ML_G_TAP]);
         m->g_cid = 0;
     }
+    if (m->hs_cid && !has(now, m->hs_cid)) hs_stop(m);
     memcpy(m->held, now, sizeof now);
 }
 
@@ -174,6 +186,7 @@ static void report_cb(void *ctx, IOReturn res, void *sender, IOHIDReportType t, 
 }
 
 static void clear_features(struct mouse *m) {
+    hs_stop(m);
     memset(m->held, 0, offsetof(struct mouse, pend) - offsetof(struct mouse, held));
 }
 
@@ -320,6 +333,7 @@ static void apply(struct mouse *m) {
     for (i = 0; i < ML_G_COUNT; i++)
         m->gest[i] = (act){ cfg.gesture[i].type, cfg.gesture[i].arg, cfg.gesture[i].mods };
     m->g_cid = 0;                   /* the held gesture button may have been reassigned */
+    hs_stop(m);
     if (rq(m, DPI, 2, 0)) {
         st->dpi = R[5] << 8 | R[6];
         st->dpi_default = R[7] << 8 | R[8];
