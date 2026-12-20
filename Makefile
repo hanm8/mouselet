@@ -1,10 +1,13 @@
 # MXLite - DESIGN.md section 8.
 SHELL := /bin/bash
 CC    := /usr/bin/clang
+# Release builds pass VERSION=<tag without the v>; it goes into --version and Info.plist.
+VERSION ?= 0.3.0
 
 CFLAGS  := -Oz -flto -std=c99 -Wall -Wextra -Wno-unused-parameter \
            -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
-           -fvisibility=hidden -fno-common -arch arm64 -mmacosx-version-min=13.0
+           -fvisibility=hidden -fno-common -arch arm64 -mmacosx-version-min=13.0 \
+           -DMX_VERSION='"$(VERSION)"'
 OBJCFLAGS := $(filter-out -std=c99,$(CFLAGS)) -fobjc-arc
 LDFLAGS := -flto -arch arm64 -mmacosx-version-min=13.0 \
            -Wl,-dead_strip -Wl,-dead_strip_dylibs -Wl,-x \
@@ -61,7 +64,7 @@ $(EXE): $(OBJS)
 
 $(PLIST): Info.plist
 	@mkdir -p $(@D)
-	/usr/bin/plutil -convert binary1 -o $@ Info.plist
+	/usr/bin/sed 's/@VERSION@/$(VERSION)/g' Info.plist | /usr/bin/plutil -convert binary1 -o $@ -
 
 ICON := $(APP)/Contents/Resources/MXLite.icns
 $(ICON): res/MXLite.icns

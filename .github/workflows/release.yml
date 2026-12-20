@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag like v0.4.0 to build the disk image and publish a release for it.
+# "Run workflow" (manual) only builds and keeps the image as a workflow artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+(\.[0-9]+){1,2}$'; then
+            echo "::error::tag must look like v1.2.3, got $GITHUB_REF_NAME"; exit 1
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          test "$(uname -m)" = arm64
+          make dmg VERSION="$VERSION"
+          build/MXLite.app/Contents/MacOS/MXLite --version
+          make size VERSION="$VERSION" || echo "::warning::size or library check failed, see the log"
+          shasum -a 256 build/MXLite.dmg | tee build/MXLite.dmg.sha256
+
+      - name: Keep the image as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MXLite-${{ env.VERSION }}
+          path: |
+            build/MXLite.dmg
+            build/MXLite.dmg.sha256
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Download \`MXLite.dmg\`, open it and drag \`MXLite.app\` onto the \`Applications\` shortcut."
+            echo
+            echo "- Apple Silicon only, macOS 13 or later."
+            echo "- Not notarized by Apple: right-click the app and choose **Open** the first time, or run \`xattr -dr com.apple.quarantine /Applications/MXLite.app\`."
+            echo "- Grant **Input Monitoring** when the app asks."
+            echo
+            echo "SHA-256 of \`MXLite.dmg\`: \`$(cut -d' ' -f1 build/MXLite.dmg.sha256)\`"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" build/MXLite.dmg \
+            --title "MXLite $VERSION" --notes-file notes.md --generate-notes

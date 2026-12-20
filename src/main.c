@@ -4,6 +4,11 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifndef MX_VERSION
+#define MX_VERSION "dev"
+#endif
+static const char VERSION_LINE[] = "MXLite " MX_VERSION "\n";
+
 int main(int argc, char **argv)
 {
     if (argc > 1) {
@@ -12,7 +17,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[1], "--menubar"))
             return menubar_main();
         if (!strcmp(argv[1], "--version"))
-            return write(1, "MXLite 0.3\n", 11) != 11;
+            return write(1, VERSION_LINE, sizeof VERSION_LINE - 1) != sizeof VERSION_LINE - 1;
     }
     return ui_main();   /* also for "-psn_..." from LaunchServices */
 }

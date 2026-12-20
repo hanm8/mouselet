@@ -75,6 +75,17 @@ An ad-hoc signed app loses its Input Monitoring grant every time it is rebuilt. 
 self-signed code-signing certificate in your login keychain so the grant survives rebuilds; read
 `scripts/make-cert.sh` before running it.
 
+### Releasing
+
+Push a version tag and GitHub Actions builds the disk image and publishes the release:
+
+```
+git tag v0.4.0 && git push origin v0.4.0
+```
+
+The version shown by the app comes from the tag. Running the workflow by hand from the Actions tab only
+builds the image and keeps it as a workflow artifact.
+
 ## How it works
 
 `MXLite --daemon` is plain C that links only CoreFoundation and IOKit and speaks HID++ 2.0 to the mouse.
