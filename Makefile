@@ -24,12 +24,21 @@ EXE       := $(APP)/Contents/MacOS/Mouselet
 PLIST     := $(APP)/Contents/Info.plist
 SIGNATURE := $(APP)/Contents/_CodeSignature/CodeResources
 OBJS      := build/main.o build/config.o build/daemon.o build/actions.o build/ui.o
-MAX_SIZE  := 60000
+# Budget: code ~59 KB + Developer ID signature (certificate chain, timestamp) ~18 KB.
+MAX_SIZE  := 80000
 ALLOWED_LIBS := CoreFoundation.framework/Versions/A/CoreFoundation IOKit.framework/Versions/A/IOKit \
                 /usr/lib/libobjc.A.dylib /usr/lib/libSystem.B.dylib
 
-# Self-signed identity from `make cert` if present, else ad-hoc ("-"). Section 8.4.
-SIGN_ID ?= $(shell /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q '"Mouselet Local Signing"' && echo 'Mouselet Local Signing' || echo -)
+# Signing identity, first found: SIGN_ID from the command line or environment, a "Developer ID
+# Application" certificate (release builds: hardened runtime + secure timestamp, ready for notarizing),
+# the self-signed "Mouselet Local Signing" from `make cert`, else ad-hoc ("-"). Section 8.4.
+SIGN_ID ?= $(shell /usr/bin/security find-identity -v -p codesigning 2>/dev/null | \
+             sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+ifeq ($(SIGN_ID),)
+SIGN_ID := $(shell /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q '"Mouselet Local Signing"' && echo 'Mouselet Local Signing' || echo -)
+endif
+# Notarizing: a notarytool keychain profile (local), or NOTARY_KEY/NOTARY_KEY_ID/NOTARY_ISSUER (CI).
+NOTARY_PROFILE ?= mouselet
 
 # --signature-size 1 on the ad-hoc path: some codesign versions otherwise reserve about 18 KB of
 # padding for a certificate chain that an ad-hoc signature does not have.
@@ -38,6 +47,9 @@ define SIGN_CMDS
 if [ "$$id" = - ]; then \
   echo "codesign: ad-hoc"; \
   /usr/bin/codesign -f -s - --signature-size 1 -i $(BUNDLE_ID) $(APP); \
+elif [[ "$$id" == "Developer ID Application:"* ]]; then \
+  echo "codesign: $$id (hardened runtime)"; \
+  /usr/bin/codesign -f -s "$$id" --options runtime --timestamp -i $(BUNDLE_ID) $(APP); \
 else \
   echo "codesign: $$id"; \
   /usr/bin/codesign -f -s "$$id" --timestamp=none --signature-size 4096 -i $(BUNDLE_ID) $(APP); \
@@ -47,7 +59,7 @@ fi
 @touch $(SIGNATURE)
 endef
 
-.PHONY: all sign size icon dmg install uninstall cert clean
+.PHONY: all sign size icon dmg notarize install uninstall cert clean
 
 all: $(SIGNATURE)
 
@@ -107,7 +119,22 @@ dmg: all
 	/bin/ln -s /Applications build/dmg/Applications
 	/usr/bin/hdiutil create -quiet -volname Mouselet -srcfolder build/dmg -fs HFS+ -format ULMO build/Mouselet.dmg
 	@/bin/rm -rf build/dmg
+	@id='$(SIGN_ID)'; if [[ "$$id" == "Developer ID Application:"* ]]; then \
+	  /usr/bin/codesign -s "$$id" --timestamp build/Mouselet.dmg; fi
 	@/bin/ls -l build/Mouselet.dmg
+
+# Send the signed disk image to Apple's notary service, wait for the verdict, then staple the ticket
+# so it opens without a network check. Needs a Developer ID signature (see SIGN_ID).
+notarize: dmg
+	@case '$(SIGN_ID)' in "Developer ID Application:"*) ;; *) echo "FAIL: notarizing needs a Developer ID Application certificate"; exit 1;; esac
+	@if [ -n "$$NOTARY_KEY" ]; then \
+	  /usr/bin/xcrun notarytool submit build/Mouselet.dmg --key "$$NOTARY_KEY" --key-id "$$NOTARY_KEY_ID" \
+	    --issuer "$$NOTARY_ISSUER" --wait; \
+	else \
+	  /usr/bin/xcrun notarytool submit build/Mouselet.dmg --keychain-profile $(NOTARY_PROFILE) --wait; \
+	fi | tee build/notary.log; grep -q 'status: Accepted' build/notary.log
+	/usr/bin/xcrun stapler staple build/Mouselet.dmg
+	/usr/sbin/spctl -a -t open --context context:primary-signature -v build/Mouselet.dmg
 
 install: all
 	/usr/bin/ditto $(APP) /Applications/Mouselet.app

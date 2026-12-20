@@ -40,15 +40,11 @@ Quit Logi Options+ before using Mouselet; the two would fight over the mouse.
 
 1. Download `Mouselet.dmg` from the [latest release](../../releases/latest) and open it.
 2. Drag `Mouselet.app` onto the `Applications` shortcut in the window.
-3. The app is not notarized by Apple, so macOS blocks it on first open. Either right-click the app and
-   choose **Open**, or run:
-   ```
-   xattr -dr com.apple.quarantine /Applications/Mouselet.app
-   ```
-4. Open Mouselet. Click **Grant…** and switch Mouselet on under
+3. Open Mouselet. It is signed with a Developer ID and notarized by Apple, so it opens normally.
+   Click **Grant…** and switch Mouselet on under
    System Settings → Privacy & Security → **Input Monitoring**. macOS does not let any app talk to the
    mouse without it. **Accessibility** is only needed if you map a button to a keystroke or to
-   desktop switching.
+   desktop switching, or to horizontal scroll.
 
 Opening the app installs two per-user login agents (`com.mouselet.daemon`, `com.mouselet.menubar`) in
 `~/Library/LaunchAgents`. Both have a checkbox in the settings window.
