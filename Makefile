@@ -31,11 +31,13 @@ ALLOWED_LIBS := CoreFoundation.framework/Versions/A/CoreFoundation IOKit.framewo
 # Self-signed identity from `make cert` if present, else ad-hoc ("-"). Section 8.4.
 SIGN_ID ?= $(shell /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q '"MXLite Local Signing"' && echo 'MXLite Local Signing' || echo -)
 
+# --signature-size 1 on the ad-hoc path: some codesign versions otherwise reserve about 18 KB of
+# padding for a certificate chain that an ad-hoc signature does not have.
 define SIGN_CMDS
 @id='$(SIGN_ID)'; \
 if [ "$$id" = - ]; then \
   echo "codesign: ad-hoc"; \
-  /usr/bin/codesign -f -s - -i $(BUNDLE_ID) $(APP); \
+  /usr/bin/codesign -f -s - --signature-size 1 -i $(BUNDLE_ID) $(APP); \
 else \
   echo "codesign: $$id"; \
   /usr/bin/codesign -f -s "$$id" --timestamp=none --signature-size 4096 -i $(BUNDLE_ID) $(APP); \
