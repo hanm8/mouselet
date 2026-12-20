@@ -8,10 +8,22 @@
 
 typedef struct { uint8_t type; uint16_t arg; uint32_t mods; } act;
 
-enum { DOCK, HOTKEY, MKSRC, KEV, SETF, POST, NSYM };
+enum { DOCK, HOTKEY, MKSRC, KEV, SETF, POST, TAP, TAPON, GETI, SETI, GETD, SETD, NSYM };
 static const char names[NSYM][28] = { "CoreDockSendNotification", "CGSGetSymbolicHotKeyValue",
-    "CGEventSourceCreate", "CGEventCreateKeyboardEvent", "CGEventSetFlags", "CGEventPost" };
+    "CGEventSourceCreate", "CGEventCreateKeyboardEvent", "CGEventSetFlags", "CGEventPost", "CGEventTapCreate",
+    "CGEventTapEnable", "CGEventGetIntegerValueField", "CGEventSetIntegerValueField",
+    "CGEventGetDoubleValueField", "CGEventSetDoubleValueField" };
 static void *fn[NSYM], *src;
+
+static void load(void)
+{
+    static int loaded;
+    if (loaded) return;
+    void *h = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+                     RTLD_LAZY);
+    loaded = 1;
+    for (int k = 0; h && k < NSYM; k++) fn[k] = dlsym(h, names[k]);
+}
 
 /* Key down + key up at the HID event tap. Silently does nothing without Accessibility. */
 static void post_key(uint16_t vk, uint32_t flags)
@@ -37,16 +49,10 @@ void ml_action_run(const act *a)
         { 33, 125, 0x840000 }, { 36, 103, 0x800000 }, { 79, 123, 0x840000 }, { 81, 124, 0x840000 } };
     const CFStringRef note[] = { CFSTR("com.apple.expose.awake"), CFSTR("com.apple.expose.front.awake"),
                                  CFSTR("com.apple.showdesktop.awake") };
-    static int loaded;
     unsigned i = a->type - ML_ACT_MISSION_CONTROL;
     uint16_t ke = 0, vk = 0xFFFF;
     uint32_t m = 0;
-    if (!loaded) {
-        void *h = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
-                         RTLD_LAZY);
-        loaded = 1;
-        for (int k = 0; h && k < NSYM; k++) fn[k] = dlsym(h, names[k]);
-    }
+    load();
     int (*dock)(CFStringRef, int) = fn[DOCK], (*hot)(int, uint16_t *, uint16_t *, uint32_t *) = fn[HOTKEY];
     if (a->type == ML_ACT_KEY) {
         post_key(a->arg, a->mods);
@@ -56,4 +62,51 @@ void ml_action_run(const act *a)
         int own = hot && hot(T[i].hk, &ke, &vk, &m) == 0 && vk != 0xFFFF;
         post_key(own ? vk : T[i].vk, own ? m : T[i].flags);
     }
+}
+
+/* HSCROLL. A scroll-wheel event tap, made on the first press and enabled only while the button is held,
+   moves vertical wheel deltas to the horizontal axis (as Shift+wheel does). A disabled tap costs nothing.
+   Needs Accessibility; without it CGEventTapCreate fails and the press does nothing. */
+static void *tap;
+static int hs_on;
+
+static void *hs_cb(void *proxy, uint32_t type, void *ev, void *ctx)
+{
+    static const uint32_t f[3][2] = { { 11, 12 }, { 93, 94 }, { 96, 97 } };   /* delta, fixed-pt, point */
+    int64_t (*geti)(void *, uint32_t) = fn[GETI];
+    void (*seti)(void *, uint32_t, int64_t) = fn[SETI];
+    double (*getd)(void *, uint32_t) = fn[GETD];
+    void (*setd)(void *, uint32_t, double) = fn[SETD];
+    void (*on)(void *, bool) = fn[TAPON];
+    if (type >= 0xFFFFFFFEu) {   /* kCGEventTapDisabledByTimeout / ByUserInput */
+        if (hs_on) on(tap, true);
+        return ev;
+    }
+    for (int k = 0; k < 3; k++) {
+        if (k == 1) {
+            setd(ev, f[k][1], getd(ev, f[k][0]));
+            setd(ev, f[k][0], 0);
+        } else {
+            seti(ev, f[k][1], geti(ev, f[k][0]));
+            seti(ev, f[k][0], 0);
+        }
+    }
+    return ev;
+}
+
+void ml_hscroll(int on)
+{
+    load();
+    void *(*mk)(uint32_t, uint32_t, uint32_t, uint64_t, void *, void *) = fn[TAP];
+    void (*en)(void *, bool) = fn[TAPON];
+    if (on && !tap && mk && en && fn[GETI] && fn[SETI] && fn[GETD] && fn[SETD]) {
+        tap = mk(1, 0, 0, 1ull << 22, (void *)hs_cb, 0);   /* session tap, head, default, scroll wheel */
+        if (tap) {
+            CFRunLoopSourceRef s = CFMachPortCreateRunLoopSource(0, tap, 0);
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), s, kCFRunLoopCommonModes);
+            CFRelease(s);
+        }
+    }
+    hs_on = on && tap;
+    if (tap) en(tap, hs_on);
 }
