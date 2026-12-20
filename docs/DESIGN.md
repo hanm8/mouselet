@@ -1,4 +1,4 @@
-# MXLite — design spec
+# Mouselet — design spec
 
 A tiny Logitech Options+ replacement for macOS. One arm64 Mach-O, about 35–55 KB, that is both the background
 daemon and the settings window.
@@ -12,12 +12,12 @@ Legend used throughout: **[M]** = measured on this machine (macOS 27.2.1, arm64,
 
 ### 1.1 Decision
 
-**One executable, two modes.** `MXLite.app/Contents/MacOS/MXLite` is the bundle's main executable.
+**One executable, two modes.** `Mouselet.app/Contents/MacOS/Mouselet` is the bundle's main executable.
 
 | Invocation | Mode | Loads | Lifetime |
 |---|---|---|---|
-| `MXLite --daemon` (from launchd LaunchAgent) | daemon | CoreFoundation + IOKit only. ApplicationServices is `dlopen`ed on the first action that needs it | always |
-| `MXLite` (double-click / Spotlight / `open`) | settings UI | `dlopen`s AppKit at startup, then builds the window in code | until window closes |
+| `Mouselet --daemon` (from launchd LaunchAgent) | daemon | CoreFoundation + IOKit only. ApplicationServices is `dlopen`ed on the first action that needs it | always |
+| `Mouselet` (double-click / Spotlight / `open`) | settings UI | `dlopen`s AppKit at startup, then builds the window in code | until window closes |
 
 The daemon is plain C99. The UI is one Objective-C file that **does not link AppKit**: every AppKit class is
 looked up with `objc_getClass`, so nothing in the binary's load commands pulls AppKit in. The UI talks to the
@@ -47,7 +47,7 @@ Measurements behind the table **[M]**:
 The decisive non-size argument: macOS attributes TCC grants to an app bundle when the requesting process is
 the bundle's **main executable** (tccd log on this machine: `BUNDLE_ATTRIBUTION: … is main executable for
 candidateBundle(…)` **[M]** for another app). With one executable, the daemon and the UI are the same code
-identity, so (a) Privacy settings show one "MXLite" entry, (b) the UI can call `IOHIDCheckAccess` and get the
+identity, so (a) Privacy settings show one "Mouselet" entry, (b) the UI can call `IOHIDCheckAccess` and get the
 answer that applies to the daemon, (c) the foreground UI does the permission prompting rather than an
 invisible agent. **[I]** for our own bundle — not tested, because it would raise permission prompts.
 
@@ -243,12 +243,12 @@ Fallback when either element is not found: report callback (correct, more wakeup
   values of `IOHIDCheckAccess`: 0 granted, 1 denied, 2 unknown **[M]**.
 - Ad-hoc signature → designated requirement is `cdhash H"…"` **[M]**, which changes on every rebuild, so TCC
   stops matching and the user must remove and re-add the app. A self-signed code-signing certificate gives
-  `identifier "com.mxlite.MXLite" and certificate leaf = H"…"` **[M]**, stable across rebuilds. `codesign`
+  `identifier "com.mouselet.Mouselet" and certificate leaf = H"…"` **[M]**, stable across rebuilds. `codesign`
   accepts such an identity even though `security find-identity -v` calls it invalid (untrusted) **[M]**, and
   the binary runs **[M]**. That TCC honours it is documented practice (yabai, skhd) **[I]**.
 - Size cost of the certificate signature: default 52,608 B; with `--signature-size 4096` 38,704 B; with
   `--signature-size 2400` 37,008 B (vs 34,576 B ad-hoc) **[M]**.
-- A daemon started from a terminal for debugging is attributed to the terminal app, not to MXLite.
+- A daemon started from a terminal for debugging is attributed to the terminal app, not to Mouselet.
 
 ---
 
@@ -256,15 +256,15 @@ Fallback when either element is not found: report callback (correct, more wakeup
 
 | Thing | Value |
 |---|---|
-| Bundle ID | `com.mxlite.MXLite` |
-| LaunchAgent label | `com.mxlite.daemon` |
-| LaunchAgent plist | `~/Library/LaunchAgents/com.mxlite.daemon.plist` |
-| Data directory | `~/Library/Application Support/MXLite/` (mode 0700, created by whoever writes first) |
+| Bundle ID | `com.mouselet.Mouselet` |
+| LaunchAgent label | `com.mouselet.daemon` |
+| LaunchAgent plist | `~/Library/LaunchAgents/com.mouselet.daemon.plist` |
+| Data directory | `~/Library/Application Support/Mouselet/` (mode 0700, created by whoever writes first) |
 | Config | `<dir>/config` — written by UI, read by daemon |
 | Status | `<dir>/status` — written by daemon, read by UI |
 | Lock | `<dir>/lock` — daemon holds `O_EXLOCK\|O_NONBLOCK`; a second daemon exits 0 |
-| Notification UI → daemon | Darwin notification `com.mxlite.reload` |
-| Notification daemon → UI | Darwin notification `com.mxlite.status` |
+| Notification UI → daemon | Darwin notification `com.mouselet.reload` |
+| Notification daemon → UI | Darwin notification `com.mouselet.status` |
 
 `$HOME` comes from `getenv("HOME")`, falling back to `getpwuid(getuid())->pw_dir`.
 
@@ -360,19 +360,19 @@ Written by the UI; `EXE` is the UI's own absolute executable path (`_NSGetExecut
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>com.mxlite.daemon</string>
+<key>Label</key><string>com.mouselet.daemon</string>
 <key>ProgramArguments</key><array><string>EXE</string><string>--daemon</string></array>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ProcessType</key><string>Interactive</string>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
-<key>AssociatedBundleIdentifiers</key><string>com.mxlite.MXLite</string>
+<key>AssociatedBundleIdentifiers</key><string>com.mouselet.Mouselet</string>
 </dict></plist>
 ```
 
 - Install: write plist, then `/bin/launchctl bootstrap gui/<uid> <plist>`.
-- Remove: `/bin/launchctl bootout gui/<uid>/com.mxlite.daemon`, then unlink the plist.
-- Restart: `/bin/launchctl kickstart -k gui/<uid>/com.mxlite.daemon`.
+- Remove: `/bin/launchctl bootout gui/<uid>/com.mouselet.daemon`, then unlink the plist.
+- Restart: `/bin/launchctl kickstart -k gui/<uid>/com.mouselet.daemon`.
 - The UI runs these with `posix_spawn` + `waitpid`, stdout/stderr to `/dev/null`.
 - `KeepAlive/SuccessfulExit=false`: restart after a crash, not after `exit(0)` (SIGTERM, lock already held).
 
@@ -410,7 +410,7 @@ Normalised 20-byte report `r[0..19]`:
 1. Device gone → return `-1`. (Index 0 is IRoot; callers must not call with the index of a feature that
    resolved to 0 = absent.)
 2. Send. If `IOHIDDeviceSetReport` fails → mark device lost, return `-1` (no retry).
-3. Wait: `CFRunLoopRunInMode(CFSTR("MXRPC"), remaining, false)` in a loop until matched or 1.0 s has passed.
+3. Wait: `CFRunLoopRunInMode(CFSTR("MLRPC"), remaining, false)` in a loop until matched or 1.0 s has passed.
    The queue callback matches a reply when `r[2]==feat && r[3]==(fn<<4|SWID)`, or an error when
    `r[2]==0xFF && r[3]==feat && r[4]==(fn<<4|SWID)`, then calls `CFRunLoopStop`.
 4. Timeout → resend once (2 attempts total), then return `-1`.
@@ -418,10 +418,10 @@ Normalised 20-byte report `r[0..19]`:
    `-(100+code)`; the caller skips that setting and carries on.
 6. Success → return 0.
 
-Run-loop rules (verified pattern **[M]**: default-mode timers did not fire during an `MXRPC` wait, queue
+Run-loop rules (verified pattern **[M]**: default-mode timers did not fire during an `MLRPC` wait, queue
 callbacks did):
 
-- At startup: `CFRunLoopAddCommonMode(main, CFSTR("MXRPC"))`. The queue is scheduled once, in
+- At startup: `CFRunLoopAddCommonMode(main, CFSTR("MLRPC"))`. The queue is scheduled once, in
   `kCFRunLoopCommonModes`. The IOHIDManager and the work source are scheduled in `kCFRunLoopDefaultMode` only.
 - **Only `work()` may call `hidpp_call`.** `work()` is the perform callback of a version-0 `CFRunLoopSource`
   in the default mode. Every other callback (device matched/removed, reload notification, SIGTERM, queue
@@ -431,7 +431,7 @@ callbacks did):
   is empty.
 - Events that arrive while a call is waiting are dispatched immediately by the queue callback; they must not
   call `hidpp_call` (they set bits instead). Button actions that are pure CGEvent/CoreDock run inline.
-- The Darwin-notification and signal callbacks may fire during an `MXRPC` wait; since they only set bits,
+- The Darwin-notification and signal callbacks may fire during an `MLRPC` wait; since they only set bits,
   that is safe.
 
 ### 5.3 Calls
@@ -546,10 +546,10 @@ with the 0x1D4B event → `APPLY`. **[I]** — neither path was exercised during
 **EXIT** (SIGTERM, SIGINT — delivered through `dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, …,
 dispatch_get_main_queue())` with `dispatch_source_set_event_handler_f`, after `signal(sig, SIG_IGN)`;
 verified to run on the single main thread under `CFRunLoopRun` **[M]**): for every kept CID send #6 with
-flags 0x22 and remap = own CID; write status with `pid=0`, `connected=0`; post `com.mxlite.status`;
+flags 0x22 and remap = own CID; write status with `pid=0`, `connected=0`; post `com.mouselet.status`;
 `exit(0)`. DPI, wheel and inversion are left as they are.
 
-**Startup order**: parse args → take the lock (fail → `exit(0)`) → load config → add `MXRPC` common mode →
+**Startup order**: parse args → take the lock (fail → `exit(0)`) → load config → add `MLRPC` common mode →
 work source → reload observer → signal sources → IOHIDManager → write initial status → `CFRunLoopRun()`.
 `--daemon -v` logs one line per request, reply and event to stderr; without `-v` nothing is printed.
 
@@ -631,7 +631,7 @@ pressed meanwhile is ignored. Gesture slots accept every action except `default`
 
 ### 7.2 Window
 
-Title `MXLite`. Style: titled, closable, miniaturizable; not resizable. Content width 440 pt; height as
+Title `Mouselet`. Style: titled, closable, miniaturizable; not resizable. Content width 440 pt; height as
 needed (≈ 560 pt). Centered on first show. All labels use the system font, regular control size.
 
 | # | Section | Control | Range / items | Enabled when | Writes |
@@ -709,16 +709,16 @@ followed by the label, e.g. `Keystroke: ⇧⌘T`.
 - **Initial values**: for each control, the config value if the key is present and not "keep"; otherwise the
   current device value from the status file; otherwise: DPI 1000, wheel `SmartShift`, threshold 12, torque
   50, invert off, buttons `Default`, gestures `Do nothing`.
-- **Save** happens on every control action, immediately: build the complete `mx_config` from all controls,
-  `mx_config_save`, then `notify_post("com.mxlite.reload")`. A control that is disabled because the device
+- **Save** happens on every control action, immediately: build the complete `ml_config` from all controls,
+  `ml_config_save`, then `notify_post("com.mouselet.reload")`. A control that is disabled because the device
   lacks the capability keeps the "keep" value (`dpi=0`, `wheel_mode=keep`, `wheel_torque=0`,
   `wheel_invert=-1`). Before the user's first change nothing is written, so merely opening the window never
   alters the mouse.
-- **Refresh**: observe `com.mxlite.status` with
+- **Refresh**: observe `com.mouselet.status` with
   `CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), …)`. On each notification
   reload the status file and update rows 1–4, enabled states, slider ranges and — when the set of `buttons`
   changes — rebuild rows 10. Do not overwrite a control's value while the user is tracking it.
-- On launch, after building the window, post `com.mxlite.reload` once so the daemon refreshes battery and
+- On launch, after building the window, post `com.mouselet.reload` once so the daemon refreshes battery and
   status.
 
 ### 7.5 First run, service and permissions
@@ -760,20 +760,20 @@ gesture `none`, `autostart` unchanged; then reload the controls.
 ### 8.1 Source layout and bundle
 
 ```
-mxlite/
+mouselet/
   DESIGN.md
   Makefile
   Info.plist                 (XML source)
   scripts/make-cert.sh
-  src/mxlite.h               shared contract (§9.2, verbatim)
+  src/mouselet.h               shared contract (§9.2, verbatim)
   src/main.c                 mode dispatch
   src/config.c               config + status files, action text, paths, notify
   src/daemon.c               IOHID, HID++, apply, events
   src/actions.c              CoreDock / CGEvent actions
   src/ui.m                   settings window, permissions, LaunchAgent
-  build/MXLite.app/Contents/Info.plist              (binary plist)
-  build/MXLite.app/Contents/MacOS/MXLite
-  build/MXLite.app/Contents/_CodeSignature/CodeResources
+  build/Mouselet.app/Contents/Info.plist              (binary plist)
+  build/Mouselet.app/Contents/MacOS/Mouselet
+  build/Mouselet.app/Contents/_CodeSignature/CodeResources
 ```
 
 No `PkgInfo`, no `Resources`, no icon.
@@ -808,29 +808,29 @@ Size budget: `__TEXT` ≤ 16,384 B keeps the ad-hoc binary at ≈ 35 KB; crossin
 
 | Target | Does |
 |---|---|
-| `all` (default) | objects → `build/MXLite.app/Contents/MacOS/MXLite`; `plutil -convert binary1 -o build/MXLite.app/Contents/Info.plist Info.plist`; sign |
+| `all` (default) | objects → `build/Mouselet.app/Contents/MacOS/Mouselet`; `plutil -convert binary1 -o build/Mouselet.app/Contents/Info.plist Info.plist`; sign |
 | `sign` | see 8.4 |
 | `size` | `ls -l`, `size -m`, `otool -L`, budget check |
-| `install` | `ditto build/MXLite.app /Applications/MXLite.app`; if the agent is loaded, `launchctl kickstart -k gui/$$(id -u)/com.mxlite.daemon` |
-| `uninstall` | `launchctl bootout gui/$$(id -u)/com.mxlite.daemon` (ignore failure); remove the plist, the app and the data directory |
+| `install` | `ditto build/Mouselet.app /Applications/Mouselet.app`; if the agent is loaded, `launchctl kickstart -k gui/$$(id -u)/com.mouselet.daemon` |
+| `uninstall` | `launchctl bootout gui/$$(id -u)/com.mouselet.daemon` (ignore failure); remove the plist, the app and the data directory |
 | `cert` | `scripts/make-cert.sh` |
 | `clean` | `rm -rf build` |
 
 ### 8.4 Signing
 
 ```make
-SIGN_ID ?= $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"MXLite Local Signing"' && echo 'MXLite Local Signing' || echo -)
+SIGN_ID ?= $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"Mouselet Local Signing"' && echo 'Mouselet Local Signing' || echo -)
 ```
 
-- Ad-hoc (`SIGN_ID = -`): `codesign -f -s - -i com.mxlite.MXLite build/MXLite.app`
-- Certificate: `codesign -f -s "$(SIGN_ID)" --timestamp=none --signature-size 4096 -i com.mxlite.MXLite build/MXLite.app`
-- Then `codesign -v build/MXLite.app` and `codesign -d -r- build/MXLite.app` (print the designated
+- Ad-hoc (`SIGN_ID = -`): `codesign -f -s - -i com.mouselet.Mouselet build/Mouselet.app`
+- Certificate: `codesign -f -s "$(SIGN_ID)" --timestamp=none --signature-size 4096 -i com.mouselet.Mouselet build/Mouselet.app`
+- Then `codesign -v build/Mouselet.app` and `codesign -d -r- build/Mouselet.app` (print the designated
   requirement so the developer can see which kind was produced).
 
 `scripts/make-cert.sh` (run once, by the user; it changes their login keychain): create an RSA-2048
-self-signed certificate, CN `MXLite Local Signing`, 10 years, with `basicConstraints=critical,CA:false`,
+self-signed certificate, CN `Mouselet Local Signing`, 10 years, with `basicConstraints=critical,CA:false`,
 `keyUsage=critical,digitalSignature`, `extendedKeyUsage=critical,codeSigning`, using `/usr/bin/openssl req
--x509 -newkey rsa:2048 -nodes`, package it with `/usr/bin/openssl pkcs12 -export -name "MXLite Local
+-x509 -newkey rsa:2048 -nodes`, package it with `/usr/bin/openssl pkcs12 -export -name "Mouselet Local
 Signing"`, and import it with `security import id.p12 -k ~/Library/Keychains/login.keychain-db -P <pw> -T
 /usr/bin/codesign`. Delete the temporary key files afterwards. This exact recipe (in a scratch keychain)
 produced a working identity **[M]**. The first `codesign` with it shows a keychain prompt: choose *Always
@@ -845,9 +845,9 @@ build. Ad-hoc remains the default when the identity does not exist, so the build
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.mxlite.MXLite</string>
-<key>CFBundleExecutable</key><string>MXLite</string>
-<key>CFBundleName</key><string>MXLite</string>
+<key>CFBundleIdentifier</key><string>com.mouselet.Mouselet</string>
+<key>CFBundleExecutable</key><string>Mouselet</string>
+<key>CFBundleName</key><string>Mouselet</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleVersion</key><string>1</string>
@@ -870,80 +870,80 @@ Three packages, no shared files. Each implementer reads this whole document.
 
 | Package | Creates (and is the only one to edit) | Depends on |
 |---|---|---|
-| **WP-A Daemon** | `src/daemon.c`, `src/actions.c` | `mxlite.h` API from WP-C |
-| **WP-B Settings UI** | `src/ui.m` | `mxlite.h` API from WP-C |
-| **WP-C Core + build** | `src/mxlite.h`, `src/main.c`, `src/config.c`, `Makefile`, `Info.plist`, `scripts/make-cert.sh` | symbols `daemon_main`, `ui_main` |
+| **WP-A Daemon** | `src/daemon.c`, `src/actions.c` | `mouselet.h` API from WP-C |
+| **WP-B Settings UI** | `src/ui.m` | `mouselet.h` API from WP-C |
+| **WP-C Core + build** | `src/mouselet.h`, `src/main.c`, `src/config.c`, `Makefile`, `Info.plist`, `scripts/make-cert.sh` | symbols `daemon_main`, `ui_main` |
 
-- `src/mxlite.h` must be byte-for-byte the text in §9.2. WP-A and WP-B may write that same text to
-  `src/mxlite.h` if the file does not exist yet, so they can compile; they must not change it. A needed
+- `src/mouselet.h` must be byte-for-byte the text in §9.2. WP-A and WP-B may write that same text to
+  `src/mouselet.h` if the file does not exist yet, so they can compile; they must not change it. A needed
   change is reported back, not made.
 - Each package verifies with `/usr/bin/clang -c` using the §8.2 flags, plus a throwaway `main` kept outside
   `src/` (in the scratchpad) for running. WP-A can test against the real mouse; that requires Input
   Monitoring for the terminal app the test is started from.
 - File-local helpers are `static`. Only the symbols in §9.2 have external linkage. `actions.c` exports
-  exactly `void mx_action_run(const mx_action *a);` declared by WP-A inside `daemon.c` with `extern` (it is
-  WP-A-internal, not part of the shared header). `MX_ACT_WHEEL_TOGGLE`, `MX_ACT_GESTURE`, `MX_ACT_DEFAULT`,
-  `MX_ACT_NONE` and `MX_ACT_CLICK` never reach `mx_action_run`; `daemon.c` handles them.
+  exactly `void ml_action_run(const ml_action *a);` declared by WP-A inside `daemon.c` with `extern` (it is
+  WP-A-internal, not part of the shared header). `ML_ACT_WHEEL_TOGGLE`, `ML_ACT_GESTURE`, `ML_ACT_DEFAULT`,
+  `ML_ACT_NONE` and `ML_ACT_CLICK` never reach `ml_action_run`; `daemon.c` handles them.
 
-### 9.2 `src/mxlite.h` (verbatim)
+### 9.2 `src/mouselet.h` (verbatim)
 
 ```c
-/* mxlite.h - shared contract between main.c, config.c, daemon.c, actions.c, ui.m.
+/* mouselet.h - shared contract between main.c, config.c, daemon.c, actions.c, ui.m.
    Defined by DESIGN.md section 9.2. Do not edit. */
-#ifndef MXLITE_H
-#define MXLITE_H
+#ifndef MOUSELET_H
+#define MOUSELET_H
 
 #include <stdint.h>
 
-#define MX_BUNDLE_ID    "com.mxlite.MXLite"
-#define MX_AGENT_LABEL  "com.mxlite.daemon"
-#define MX_NOTE_RELOAD  "com.mxlite.reload"   /* UI -> daemon */
-#define MX_NOTE_STATUS  "com.mxlite.status"   /* daemon -> UI */
-#define MX_MAX_BUTTONS  8
+#define ML_BUNDLE_ID    "com.mouselet.Mouselet"
+#define ML_AGENT_LABEL  "com.mouselet.daemon"
+#define ML_NOTE_RELOAD  "com.mouselet.reload"   /* UI -> daemon */
+#define ML_NOTE_STATUS  "com.mouselet.status"   /* daemon -> UI */
+#define ML_MAX_BUTTONS  8
 
 /* Action types. Text forms are listed in DESIGN.md section 4.1. */
 enum {
-    MX_ACT_DEFAULT = 0,     /* "default" */
-    MX_ACT_NONE,            /* "none" */
-    MX_ACT_CLICK,           /* "click:<name>", arg = target CID */
-    MX_ACT_KEY,             /* "key:<mods>:<vk>:<label>", arg = vk, mods, label */
-    MX_ACT_MISSION_CONTROL, /* "mission_control" */
-    MX_ACT_APP_EXPOSE,      /* "app_expose" */
-    MX_ACT_SHOW_DESKTOP,    /* "show_desktop" */
-    MX_ACT_DESKTOP_LEFT,    /* "desktop_left" */
-    MX_ACT_DESKTOP_RIGHT,   /* "desktop_right" */
-    MX_ACT_WHEEL_TOGGLE,    /* "wheel_toggle" */
-    MX_ACT_GESTURE          /* "gesture" */
+    ML_ACT_DEFAULT = 0,     /* "default" */
+    ML_ACT_NONE,            /* "none" */
+    ML_ACT_CLICK,           /* "click:<name>", arg = target CID */
+    ML_ACT_KEY,             /* "key:<mods>:<vk>:<label>", arg = vk, mods, label */
+    ML_ACT_MISSION_CONTROL, /* "mission_control" */
+    ML_ACT_APP_EXPOSE,      /* "app_expose" */
+    ML_ACT_SHOW_DESKTOP,    /* "show_desktop" */
+    ML_ACT_DESKTOP_LEFT,    /* "desktop_left" */
+    ML_ACT_DESKTOP_RIGHT,   /* "desktop_right" */
+    ML_ACT_WHEEL_TOGGLE,    /* "wheel_toggle" */
+    ML_ACT_GESTURE          /* "gesture" */
 };
 
 /* Modifier bits: same values as CGEventFlags / NSEventModifierFlags. */
-#define MX_MOD_SHIFT 0x00020000u
-#define MX_MOD_CTRL  0x00040000u
-#define MX_MOD_ALT   0x00080000u
-#define MX_MOD_CMD   0x00100000u
-#define MX_MOD_FN    0x00800000u
+#define ML_MOD_SHIFT 0x00020000u
+#define ML_MOD_CTRL  0x00040000u
+#define ML_MOD_ALT   0x00080000u
+#define ML_MOD_CMD   0x00100000u
+#define ML_MOD_FN    0x00800000u
 
 typedef struct {
-    uint8_t  type;       /* MX_ACT_* */
+    uint8_t  type;       /* ML_ACT_* */
     uint16_t arg;        /* CLICK: target CID. KEY: virtual keycode. else 0 */
-    uint32_t mods;       /* KEY: MX_MOD_* bits. else 0 */
+    uint32_t mods;       /* KEY: ML_MOD_* bits. else 0 */
     char     label[12];  /* KEY: NUL-terminated UTF-8 display text. else "" */
-} mx_action;
+} ml_action;
 
-enum { MX_WHEEL_KEEP = 0, MX_WHEEL_FREE, MX_WHEEL_RATCHET, MX_WHEEL_SMART };
-enum { MX_G_TAP = 0, MX_G_UP, MX_G_DOWN, MX_G_LEFT, MX_G_RIGHT, MX_G_COUNT };
+enum { ML_WHEEL_KEEP = 0, ML_WHEEL_FREE, ML_WHEEL_RATCHET, ML_WHEEL_SMART };
+enum { ML_G_TAP = 0, ML_G_UP, ML_G_DOWN, ML_G_LEFT, ML_G_RIGHT, ML_G_COUNT };
 
 typedef struct {
     int dpi;            /* 0 = keep */
-    int wheel_mode;     /* MX_WHEEL_* */
+    int wheel_mode;     /* ML_WHEEL_* */
     int ss_threshold;   /* 1..50 */
     int wheel_torque;   /* 0 = keep, 1..100 */
     int wheel_invert;   /* -1 = keep, 0, 1 */
     int autostart;      /* 0 or 1; UI only */
-    int nbuttons;       /* 0..MX_MAX_BUTTONS */
-    struct { uint16_t cid; mx_action act; } buttons[MX_MAX_BUTTONS];
-    mx_action gesture[MX_G_COUNT];
-} mx_config;
+    int nbuttons;       /* 0..ML_MAX_BUTTONS */
+    struct { uint16_t cid; ml_action act; } buttons[ML_MAX_BUTTONS];
+    ml_action gesture[ML_G_COUNT];
+} ml_config;
 
 typedef struct {
     int  pid;
@@ -954,52 +954,52 @@ typedef struct {
     int  charging;
     int  dpi, dpi_min, dpi_max, dpi_step, dpi_default;
     int  ss_feature;    /* 0, 0x2110, 0x2111 */
-    int  wheel_mode;    /* MX_WHEEL_FREE / RATCHET / SMART; MX_WHEEL_KEEP if n/a */
+    int  wheel_mode;    /* ML_WHEEL_FREE / RATCHET / SMART; ML_WHEEL_KEEP if n/a */
     int  ss_threshold;
     int  torque_cap, wheel_torque;
     int  invert_cap, wheel_invert;
     int  nbuttons;
-    uint16_t buttons[MX_MAX_BUTTONS];
-} mx_status;
+    uint16_t buttons[ML_MAX_BUTTONS];
+} ml_status;
 
 /* ---- config.c (WP-C) ---- */
 
-/* Fill with the "absent" defaults of section 4.1: dpi 0, MX_WHEEL_KEEP, ss_threshold 12,
-   wheel_torque 0, wheel_invert -1, autostart 1, nbuttons 0, gestures MX_ACT_NONE. */
-void mx_config_defaults(mx_config *c);
+/* Fill with the "absent" defaults of section 4.1: dpi 0, ML_WHEEL_KEEP, ss_threshold 12,
+   wheel_torque 0, wheel_invert -1, autostart 1, nbuttons 0, gestures ML_ACT_NONE. */
+void ml_config_defaults(ml_config *c);
 
 /* Read <dir>/config. Always leaves *c fully valid (defaults for anything missing or invalid;
    numeric values clamped to the documented ranges). Returns 0 if the file was read, -1 if it
    does not exist or cannot be opened. */
-int  mx_config_load(mx_config *c);
+int  ml_config_load(ml_config *c);
 
 /* Write <dir>/config atomically, every key of section 4.1 in table order, creating the directory
    if needed. Returns 0 or -1. */
-int  mx_config_save(const mx_config *c);
+int  ml_config_save(const ml_config *c);
 
 /* Read <dir>/status. Zero-fills *s first (battery = -1). Returns 0 if read, -1 otherwise. */
-int  mx_status_load(mx_status *s);
+int  ml_status_load(ml_status *s);
 
 /* Write <dir>/status atomically in the key order of section 4.2. When s->connected == 0 the device
    keys are written as 0 / empty regardless of the struct contents. Returns 0 or -1. */
-int  mx_status_save(const mx_status *s);
+int  ml_status_save(const ml_status *s);
 
 /* Parse / format the action grammar of section 4.1.
-   mx_action_parse returns 0 on success, -1 on error (then *a is MX_ACT_DEFAULT).
-   mx_action_format writes a NUL-terminated string and returns its length, or -1 if cap is too
+   ml_action_parse returns 0 on success, -1 on error (then *a is ML_ACT_DEFAULT).
+   ml_action_format writes a NUL-terminated string and returns its length, or -1 if cap is too
    small (48 bytes always suffices). */
-int  mx_action_parse(const char *text, mx_action *a);
-int  mx_action_format(const mx_action *a, char *buf, int cap);
+int  ml_action_parse(const char *text, ml_action *a);
+int  ml_action_format(const ml_action *a, char *buf, int cap);
 
 /* 1 if posting synthetic key events is needed for this config (any KEY, DESKTOP_LEFT or
    DESKTOP_RIGHT among the buttons, or among the gestures when some button is GESTURE). */
-int  mx_config_needs_post(const mx_config *c);
+int  ml_config_needs_post(const ml_config *c);
 
 /* Absolute path of the data directory, no trailing slash. Static storage. Creates nothing. */
-const char *mx_dir(void);
+const char *ml_dir(void);
 
 /* notify_post(name). */
-void mx_notify(const char *name);
+void ml_notify(const char *name);
 
 /* ---- entry points ---- */
 int daemon_main(int verbose);   /* WP-A, daemon.c. Returns the process exit code. */
@@ -1012,7 +1012,7 @@ int ui_main(void);              /* WP-B, ui.m.     Returns the process exit code
 
 ```
 argv[1] == "--daemon"            -> return daemon_main(argc > 2 && !strcmp(argv[2], "-v"));
-argv[1] == "--version"           -> print "MXLite 0.1", return 0
+argv[1] == "--version"           -> print "Mouselet 0.1", return 0
 otherwise (including "-psn_…")   -> return ui_main();
 ```
 
@@ -1021,20 +1021,20 @@ otherwise (including "-psn_…")   -> return ui_main();
 - `config.c` uses only libc and `<notify.h>` (`open`/`read`/`write`/`rename`/`mkdir`, `strtol`); no stdio
   `FILE` streams and no CoreFoundation, to keep it small. `snprintf` is allowed.
 - `click:` names ↔ CIDs: left 0x0050, right 0x0051, middle 0x0052, back 0x0053, forward 0x0056.
-  `mx_action_format` of a CLICK with any other CID returns `default`.
+  `ml_action_format` of a CLICK with any other CID returns `default`.
 - The UI never reads HID; the daemon never reads `autostart` or `label`.
-- The daemon writes the status file and posts `com.mxlite.status` only from `work()` (bit `STATUS`), at most
+- The daemon writes the status file and posts `com.mouselet.status` only from `work()` (bit `STATUS`), at most
   once per `work()` run.
 - The UI is responsible for the LaunchAgent plist; the daemon never touches launchd.
 
 ### 9.5 Acceptance checks (integration, after all three land)
 
 1. `make && make size`: `otool -L` shows only CoreFoundation, IOKit, libobjc, libSystem; size within budget.
-2. `build/MXLite.app/Contents/MacOS/MXLite --daemon -v` from a terminal that has Input Monitoring: prints the
+2. `build/Mouselet.app/Contents/MacOS/Mouselet --daemon -v` from a terminal that has Input Monitoring: prints the
    discovered feature indices matching §2.3 and writes a status file matching §2.4–2.8.
 3. With the daemon idle and the mouse moving: `top -pid` shows 0.0 % CPU and no growth in context switches
    (the filtered queue is working).
-4. `notifyutil -p com.mxlite.reload` after editing `config` by hand applies the change.
+4. `notifyutil -p com.mouselet.reload` after editing `config` by hand applies the change.
 5. `kill -TERM` the daemon: all controls read back undiverted (`probe` shows `flags 0x00`).
 6. Opening the app shows the device name and battery; closing the window ends the UI process.
 
@@ -1044,7 +1044,7 @@ otherwise (including "-psn_…")   -> return ui_main();
 
 | # | Item | Status | Mitigation |
 |---|---|---|---|
-| 1 | TCC attribution of our own bundle to "MXLite" for a launchd-started main executable, and the UI sharing that grant | **[I]** — not tested (would raise prompts) | If the daemon turns out to be listed separately, the UI's `Grant…` flow still works because the daemon's own first open also registers it; worst case the user enables two entries |
+| 1 | TCC attribution of our own bundle to "Mouselet" for a launchd-started main executable, and the UI sharing that grant | **[I]** — not tested (would raise prompts) | If the daemon turns out to be listed separately, the UI's `Grant…` flow still works because the daemon's own first open also registers it; worst case the user enables two entries |
 | 2 | Whether an Accessibility grant alone also satisfies `IOHIDCheckAccess(Listen)` / `(Post)` | **[I]** unknown | UI checks the two services separately and asks for each |
 | 3 | `CGEventPost` of Ctrl+←/→ switching desktops, and of arbitrary keystrokes, from the daemon | **[I]** — the probing session had no Accessibility | If desktop switching fails at the HID tap, try `kCGSessionEventTap` (1) |
 | 4 | `com.apple.expose.front.awake` and `com.apple.showdesktop.awake` | **[I]** — only `com.apple.expose.awake` was fired | Fallback to symbolic hotkeys 33 / 36 is specified |
@@ -1060,7 +1060,7 @@ otherwise (including "-psn_…")   -> return ui_main();
 | 14 | macOS "Background Items" may let the user disable the agent in System Settings | expected | UI reports `Background service is not running` |
 
 Session note: to run the probe, Input Monitoring was granted (by the user, during the session) to the app
-that hosts the terminal session. It is not needed by MXLite itself and can be switched off again in System
+that hosts the terminal session. It is not needed by Mouselet itself and can be switched off again in System
 Settings → Privacy & Security → Input Monitoring.
 
 
@@ -1068,7 +1068,7 @@ Settings → Privacy & Security → Input Monitoring.
 
 ## 11. Multi-mouse support (v0.2 addendum)
 
-Supersedes the "one mouse" parts of sections 1.3, 4, 5.5, 7 and 9.2. Scope: up to `MX_MAX_DEVICES` (4)
+Supersedes the "one mouse" parts of sections 1.3, 4, 5.5, 7 and 9.2. Scope: up to `ML_MAX_DEVICES` (4)
 Logitech HID++ 2.0 mice connected **directly over Bluetooth LE** at the same time, each with its own
 settings. Still out: Bolt/Unifying receivers, keyboards.
 
@@ -1082,7 +1082,7 @@ Budget for this change: `daemon.c` + `actions.c` at most +1,000 B of `__text`, `
 `<pid>-<serial>`: the IOKit `ProductID` as 4 lowercase hex digits, a `-`, then the IOKit `SerialNumber`
 string lower-cased with every character outside `[0-9a-z]` dropped. Measured on this mouse:
 `ProductID` 45111, `SerialNumber` "1A2B3C4D" -> `b037-1a2b3c4d`. If `SerialNumber` is missing or empty
-after filtering, use the `LocationID` as 8 lowercase hex digits instead. Truncate to `MX_ID_LEN - 1`.
+after filtering, use the `LocationID` as 8 lowercase hex digits instead. Truncate to `ML_ID_LEN - 1`.
 The daemon computes it; the UI only ever copies ids out of the status file.
 
 ### 11.2 Files
@@ -1097,17 +1097,17 @@ The daemon computes it; the UI only ever copies ids out of the status file.
 `devices` = comma-separated ids of the mice that are open and set up, in the order they connected, at most
 4, empty when none. In the file it comes right after `perm_post`.
 
-Loading a mouse's config, daemon and UI alike: `if (mx_config_load(id, &c) < 0) mx_config_load(NULL, &c);`
+Loading a mouse's config, daemon and UI alike: `if (ml_config_load(id, &c) < 0) ml_config_load(NULL, &c);`
 
-### 11.3 API changes (`mxlite.h`, already applied)
+### 11.3 API changes (`mouselet.h`, already applied)
 
-`MX_MAX_DEVICES`, `MX_ID_LEN`; `mx_status` gains `ndevices` and `devices[][]`; the four load/save
+`ML_MAX_DEVICES`, `ML_ID_LEN`; `ml_status` gains `ndevices` and `devices[][]`; the four load/save
 functions take a leading `const char *id` (NULL = global file). Everything else is unchanged.
 
 ### 11.4 Daemon
 
 - All per-device state (device ref, queue, feature indices, DPI range, held buttons, gesture tracking,
-  config, status, pending bits) moves into `struct mouse`, in a static array of `MX_MAX_DEVICES`. A mouse
+  config, status, pending bits) moves into `struct mouse`, in a static array of `ML_MAX_DEVICES`. A mouse
   that matches when the array is full, or whose id equals one already open, is ignored.
 - Still exactly one synchronous HID++ call in flight at a time, made only from `work()`. The input
   callback's context identifies the mouse; a reply is only accepted from the mouse that was asked. Events
@@ -1115,7 +1115,7 @@ functions take a leading `const char *id` (NULL = global file). Everything else 
 - `work()` handles EXIT first, then for each mouse its pending bits in the existing order.
 - Reload notification: reload the config of every open mouse and re-apply.
 - Status: a mouse's STATUS bit rewrites `status-<id>`. The global `status` is rewritten when the set of
-  connected mice or a permission changes, and at start and exit. `com.mxlite.status` is posted at most
+  connected mice or a permission changes, and at start and exit. `com.mouselet.status` is posted at most
   once per `work()` run.
 - Removal: undo nothing on the device (it is gone), free the slot, unlink `status-<id>`, rewrite global.
 - Exit: undivert on every open mouse, unlink every `status-<id>`, write the global file with `pid=0` and
@@ -1157,10 +1157,10 @@ sections in the linked binary and +700 B in `__DATA`.
 
 ### 12.1 Process model
 
-- Third mode of the same executable: `MXLite --menubar` -> `int menubar_main(void)` in `ui.m`
-  (`main.c` dispatches it; declared in `mxlite.h`).
-- Run by its own LaunchAgent, label `com.mxlite.menubar` (`MX_MENUBAR_LABEL`), plist
-  `~/Library/LaunchAgents/com.mxlite.menubar.plist`: identical to section 4.3 except the label and the
+- Third mode of the same executable: `Mouselet --menubar` -> `int menubar_main(void)` in `ui.m`
+  (`main.c` dispatches it; declared in `mouselet.h`).
+- Run by its own LaunchAgent, label `com.mouselet.menubar` (`ML_MENUBAR_LABEL`), plist
+  `~/Library/LaunchAgents/com.mouselet.menubar.plist`: identical to section 4.3 except the label and the
   argument `--menubar`. The daemon is not involved and does not change.
 - The process dlopens AppKit like the settings UI, sets activation policy **accessory** (no Dock icon),
   and owns one `NSStatusItem`.
@@ -1178,24 +1178,24 @@ sections in the linked binary and +700 B in `__DATA`.
      If the service is not running (`pid` dead): one disabled line `Background service is not running`.
      If it runs with no mouse: `No mouse connected`.
   2. Separator.
-  3. `Open MXLite Settings…` — starts the settings window as a **separate process**: `posix_spawn` of
+  3. `Open Mouselet Settings…` — starts the settings window as a **separate process**: `posix_spawn` of
      the process's own executable path with no arguments. The menu bar process remembers the child's pid
      (with `SIGCHLD` ignored so it never becomes a zombie); if that pid is still alive it activates that
      app (`NSRunningApplication`) instead of spawning a second one.
   4. `Hide Menu Bar Icon` — loads the global `config`, sets `menubar=0`, saves it, removes its own plist
      and boots out its own agent (which ends the process).
 - Launch Services treats the menu bar process as the running instance of the bundle, so opening
-  MXLite.app from Finder/Spotlight while it runs only "reopens" it. The app delegate therefore implements
-  `applicationShouldHandleReopen:hasVisibleWindows:` and does the same as `Open MXLite Settings…`.
+  Mouselet.app from Finder/Spotlight while it runs only "reopens" it. The app delegate therefore implements
+  `applicationShouldHandleReopen:hasVisibleWindows:` and does the same as `Open Mouselet Settings…`.
 
 ### 12.3 Config and settings window
 
 - New key in the **global** `config` only: `menubar` = `0` | `1`, default `1` when absent. It is written
-  right after `autostart`; `mx_config` gains `int menubar;` (UI-only, like `autostart`; the daemon ignores
+  right after `autostart`; `ml_config` gains `int menubar;` (UI-only, like `autostart`; the daemon ignores
   it; in a per-mouse file it is written but ignored).
 - Settings window: a checkbox `Show in menu bar` directly under `Run in the background at login`.
   Toggling it loads the global `config`, sets `menubar`, saves, and installs (write plist, bootout,
-  bootstrap) or removes (bootout, unlink plist) the `com.mxlite.menubar` agent — same code path as the
+  bootstrap) or removes (bootout, unlink plist) the `com.mouselet.menubar` agent — same code path as the
   daemon's agent, parameterised by label and argument.
 - At settings launch, the 7.5 step-2 logic is applied to the menu bar agent too: if `menubar != 0` and the
   plist is missing or points at a different executable, (re)install it; if the plist is right but the

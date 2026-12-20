@@ -28,17 +28,17 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           make dmg VERSION="$VERSION"
-          build/MXLite.app/Contents/MacOS/MXLite --version
+          build/Mouselet.app/Contents/MacOS/Mouselet --version
           make size VERSION="$VERSION" || echo "::warning::size or library check failed, see the log"
-          shasum -a 256 build/MXLite.dmg | tee build/MXLite.dmg.sha256
+          shasum -a 256 build/Mouselet.dmg | tee build/Mouselet.dmg.sha256
 
       - name: Keep the image as an artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MXLite-${{ env.VERSION }}
+          name: Mouselet-${{ env.VERSION }}
           path: |
-            build/MXLite.dmg
-            build/MXLite.dmg.sha256
+            build/Mouselet.dmg
+            build/Mouselet.dmg.sha256
 
       - name: Publish the release
         if: github.ref_type == 'tag'
@@ -46,13 +46,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "Download \`MXLite.dmg\`, open it and drag \`MXLite.app\` onto the \`Applications\` shortcut."
+            echo "Download \`Mouselet.dmg\`, open it and drag \`Mouselet.app\` onto the \`Applications\` shortcut."
             echo
             echo "- Apple Silicon only, macOS 13 or later."
-            echo "- Not notarized by Apple: right-click the app and choose **Open** the first time, or run \`xattr -dr com.apple.quarantine /Applications/MXLite.app\`."
+            echo "- Not notarized by Apple: right-click the app and choose **Open** the first time, or run \`xattr -dr com.apple.quarantine /Applications/Mouselet.app\`."
             echo "- Grant **Input Monitoring** when the app asks."
             echo
-            echo "SHA-256 of \`MXLite.dmg\`: \`$(cut -d' ' -f1 build/MXLite.dmg.sha256)\`"
+            echo "SHA-256 of \`Mouselet.dmg\`: \`$(cut -d' ' -f1 build/Mouselet.dmg.sha256)\`"
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" build/MXLite.dmg \
-            --title "MXLite $VERSION" --notes-file notes.md --generate-notes
+          gh release create "$GITHUB_REF_NAME" build/Mouselet.dmg \
+            --title "Mouselet $VERSION" --notes-file notes.md --generate-notes

@@ -1,11 +1,11 @@
 #!/bin/bash
-# Create the self-signed code-signing identity "MXLite Local Signing" in the login keychain.
+# Create the self-signed code-signing identity "Mouselet Local Signing" in the login keychain.
 # DESIGN.md section 8.4. Run once, by hand: it changes your login keychain.
 # A stable signing identity keeps the Input Monitoring / Accessibility grants across rebuilds.
 # The first `make` that signs with it shows a keychain prompt: choose "Always Allow".
 set -euo pipefail
 
-NAME="MXLite Local Signing"
+NAME="Mouselet Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 OPENSSL=/usr/bin/openssl
 

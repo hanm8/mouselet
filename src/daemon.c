@@ -1,8 +1,8 @@
 /* daemon.c - IOHID device handling, HID++ 2.0, apply config, events (DESIGN.md sections 3, 5, 6, 11).
    One thread. Nothing is polled: the process sleeps in CFRunLoopRun until a HID++ report, a
-   device match/removal, a reload notification or a signal arrives. Up to MX_MAX_DEVICES mice,
+   device match/removal, a reload notification or a signal arrives. Up to ML_MAX_DEVICES mice,
    each in its own struct mouse; still only one HID++ call in flight, made only from work(). */
-#include "mxlite.h"
+#include "mouselet.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDLib.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
@@ -18,34 +18,34 @@
 
 
 #define SWID  0x0B
-#define RPC   CFSTR("MXRPC")
+#define RPC   CFSTR("MLRPC")
 
 /* Per-mouse pending bits, handled by work() in this order. */
 enum { P_SETUP = 1, P_RELOAD = 2, P_APPLY = 4, P_TOGGLE = 8, P_STATUS = 16 };
 /* Global pending bits: EXIT first; G_STATUS rewrites the global status file. */
 enum { G_EXIT = 1, G_RELOAD = 2, G_STATUS = 4 };
 
-/* Device part of mx_status (name .. buttons), kept per mouse and copied out to write status-<id>. */
+/* Device part of ml_status (name .. buttons), kept per mouse and copied out to write status-<id>. */
 typedef struct {
     char name[48];
     int  battery, charging, dpi, dpi_min, dpi_max, dpi_step, dpi_default, ss_feature, wheel_mode,
          ss_threshold, torque_cap, wheel_torque, invert_cap, wheel_invert, nbuttons;
-    uint16_t buttons[MX_MAX_BUTTONS];
+    uint16_t buttons[ML_MAX_BUTTONS];
 } dstat;
-typedef char dstat_check[sizeof(dstat) == offsetof(mx_status, ndevices) - offsetof(mx_status, name) &&
-                         offsetof(dstat, buttons) == offsetof(mx_status, buttons) - offsetof(mx_status, name) ? 1 : -1];
+typedef char dstat_check[sizeof(dstat) == offsetof(ml_status, ndevices) - offsetof(ml_status, name) &&
+                         offsetof(dstat, buttons) == offsetof(ml_status, buttons) - offsetof(ml_status, name) ? 1 : -1];
 
 /* An action without its label (the daemon never needs it). */
 typedef struct { uint8_t type; uint16_t arg; uint32_t mods; } act;
-extern void mx_action_run(const act *a);   /* actions.c; same struct there */
+extern void ml_action_run(const act *a);   /* actions.c; same struct there */
 
 struct mouse {
     IOHIDDeviceRef dev;             /* retained; 0 = free slot */
     IOHIDQueueRef queue;
     IOHIDElementRef el_data, el_trig;
     dstat st;
-    act btn[MX_MAX_BUTTONS];        /* effective action of st.buttons[k] (section 5.5 fallbacks applied) */
-    act gest[MX_G_COUNT];
+    act btn[ML_MAX_BUTTONS];        /* effective action of st.buttons[k] (section 5.5 fallbacks applied) */
+    act gest[ML_G_COUNT];
     int gx, gy;
     unsigned seq;                   /* match order, for `devices` */
     uint16_t dpi_list[8];           /* discrete DPI list when no step */
@@ -57,14 +57,14 @@ struct mouse {
     uint8_t clicks;                 /* bit c - 0x50: control c exists (click: targets 0x50..0x56) */
     uint8_t raw_ok;                 /* bit k: st.buttons[k] supports rawXY */
     uint8_t pend, open, ready, g_fired, idx;
-    char id[MX_ID_LEN];
+    char id[ML_ID_LEN];
 };
 
 static int verbose, pid, perm_in, perm_post;
 static unsigned gpend, seqno;
 static CFRunLoopRef rl;
 static CFRunLoopSourceRef work_src;
-static struct mouse mice[MX_MAX_DEVICES];
+static struct mouse mice[ML_MAX_DEVICES];
 static uint8_t rbuf[64];            /* fallback report-callback buffer; callbacks run one at a time */
 
 /* rpc: rpc_m is the mouse being asked while a call waits, else 0 */
@@ -72,7 +72,7 @@ static struct mouse *rpc_m;
 static int rpc_got;
 static uint8_t want_f, want_fn, rpc_rep[20];
 
-#define FOR_MICE(m) for (m = mice; m < mice + MX_MAX_DEVICES; m++)
+#define FOR_MICE(m) for (m = mice; m < mice + ML_MAX_DEVICES; m++)
 #define LOG(...) do { if (verbose) fprintf(stderr, __VA_ARGS__); } while (0)
 
 static void hexlog(struct mouse *m, const char *tag, const uint8_t *r)
@@ -115,13 +115,13 @@ static int has(const uint16_t *set, int n, uint16_t c)
     return 0;
 }
 
-/* mx_action_run ignores DEFAULT, NONE, CLICK and GESTURE. */
+/* ml_action_run ignores DEFAULT, NONE, CLICK and GESTURE. */
 static void run_act(struct mouse *m, const act *a)
 {
-    if (a->type == MX_ACT_WHEEL_TOGGLE)
+    if (a->type == ML_ACT_WHEEL_TOGGLE)
         post(m, P_TOGGLE);
     else
-        mx_action_run(a);
+        ml_action_run(a);
 }
 
 static void press(struct mouse *m, uint16_t c)
@@ -130,7 +130,7 @@ static void press(struct mouse *m, uint16_t c)
     for (k = 0; k < m->st.nbuttons; k++) {
         if (m->st.buttons[k] != c)
             continue;
-        if (m->btn[k].type == MX_ACT_GESTURE) {
+        if (m->btn[k].type == ML_ACT_GESTURE) {
             if (!m->g_cid) {
                 m->g_cid = c;
                 m->gx = m->gy = m->g_fired = 0;
@@ -146,7 +146,7 @@ static void release(struct mouse *m, uint16_t c)
 {
     if (c && c == m->g_cid) {
         if (!m->g_fired)
-            run_act(m, &m->gest[MX_G_TAP]);
+            run_act(m, &m->gest[ML_G_TAP]);
         m->g_cid = 0;
     }
 }
@@ -179,9 +179,9 @@ static void ev_rawxy(struct mouse *m, const uint8_t *r)
     if ((ax > ay ? ax : ay) < thr)
         return;
     if (ax >= ay)
-        s = m->gx < 0 ? MX_G_LEFT : MX_G_RIGHT;
+        s = m->gx < 0 ? ML_G_LEFT : ML_G_RIGHT;
     else
-        s = m->gy < 0 ? MX_G_UP : MX_G_DOWN;
+        s = m->gy < 0 ? ML_G_UP : ML_G_DOWN;
     m->g_fired = 1;
     run_act(m, &m->gest[s]);
 }
@@ -434,7 +434,7 @@ static void read_caps(struct mouse *m)
             cid = r[4] << 8 | r[5];
             if (cid - 0x50 < 8)
                 m->clicks |= 1 << (cid - 0x50);
-            if ((r[8] & 0x30) == 0x30 && !(r[8] & 0x80) && st->nbuttons < MX_MAX_BUTTONS) {
+            if ((r[8] & 0x30) == 0x30 && !(r[8] & 0x80) && st->nbuttons < ML_MAX_BUTTONS) {
                 m->raw_ok |= (r[12] & 1) << st->nbuttons;
                 st->buttons[st->nbuttons++] = (uint16_t)cid;
             }
@@ -448,7 +448,7 @@ static void read_ss(struct mouse *m)
     uint8_t r[20];
     if (!m->f_ss || call(m, m->f_ss, st->ss_feature == 0x2111 ? 1 : 0, 0, 0, r))
         return;
-    st->wheel_mode = r[4] == 1 ? MX_WHEEL_FREE : r[5] == 0xFF ? MX_WHEEL_RATCHET : MX_WHEEL_SMART;
+    st->wheel_mode = r[4] == 1 ? ML_WHEEL_FREE : r[5] == 0xFF ? ML_WHEEL_RATCHET : ML_WHEEL_SMART;
     st->ss_threshold = r[5] < 1 ? 1 : r[5] > 50 ? 50 : r[5];
     st->wheel_torque = st->torque_cap ? (r[6] < 1 ? 1 : r[6] > 100 ? 100 : r[6]) : 0;
 }
@@ -473,7 +473,7 @@ static void set_reporting(struct mouse *m, uint16_t cid, uint8_t flags, uint16_t
     call(m, m->f_reprog, 3, p, 6, r);
 }
 
-static void copy_act(act *d, const mx_action *s)
+static void copy_act(act *d, const ml_action *s)
 {
     d->type = s->type;
     d->arg = s->arg;
@@ -483,14 +483,14 @@ static void copy_act(act *d, const mx_action *s)
 /* Load this mouse's config (falling back to the global template, section 11.2) and apply it. */
 static void apply(struct mouse *m)
 {
-    static const mx_action dflt;
+    static const ml_action dflt;
     dstat *st = &m->st;
-    mx_config cfg;
+    ml_config cfg;
     uint8_t p[3], r[20];
     int k, i;
 
-    if (mx_config_load(m->id, &cfg) < 0)
-        mx_config_load(NULL, &cfg);
+    if (ml_config_load(m->id, &cfg) < 0)
+        ml_config_load(NULL, &cfg);
     if (cfg.dpi && m->f_dpi && st->dpi_max) {
         int v = snap_dpi(m, cfg.dpi);
         p[0] = 0; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)v;
@@ -501,9 +501,9 @@ static void apply(struct mouse *m)
         if (st->ss_feature == 0x2111 && st->torque_cap && cfg.wheel_torque >= 1 && cfg.wheel_torque <= 100)
             t = (uint8_t)cfg.wheel_torque;
         p[2] = t;
-        if (cfg.wheel_mode != MX_WHEEL_KEEP) {
-            p[0] = cfg.wheel_mode == MX_WHEEL_FREE ? 1 : 2;
-            p[1] = cfg.wheel_mode == MX_WHEEL_FREE ? 0 : cfg.wheel_mode == MX_WHEEL_RATCHET ? 0xFF
+        if (cfg.wheel_mode != ML_WHEEL_KEEP) {
+            p[0] = cfg.wheel_mode == ML_WHEEL_FREE ? 1 : 2;
+            p[1] = cfg.wheel_mode == ML_WHEEL_FREE ? 0 : cfg.wheel_mode == ML_WHEEL_RATCHET ? 0xFF
                  : (uint8_t)cfg.ss_threshold;
             call(m, m->f_ss, st->ss_feature == 0x2111 ? 2 : 1, p, 3, r);
         } else if (t) {
@@ -517,20 +517,20 @@ static void apply(struct mouse *m)
     }
     for (k = 0; k < st->nbuttons; k++) {
         uint16_t c = st->buttons[k];
-        const mx_action *a = &dflt;
+        const ml_action *a = &dflt;
         int t;
         for (i = 0; i < cfg.nbuttons; i++)
             if (cfg.buttons[i].cid == c)
                 a = &cfg.buttons[i].act;
-        if ((a->type == MX_ACT_CLICK && !((unsigned)a->arg - 0x50 < 8 && m->clicks >> (a->arg - 0x50) & 1)) ||
-            (a->type == MX_ACT_GESTURE && !(m->raw_ok >> k & 1)))
+        if ((a->type == ML_ACT_CLICK && !((unsigned)a->arg - 0x50 < 8 && m->clicks >> (a->arg - 0x50) & 1)) ||
+            (a->type == ML_ACT_GESTURE && !(m->raw_ok >> k & 1)))
             a = &dflt;
         copy_act(&m->btn[k], a);
         t = a->type;
-        set_reporting(m, c, t == MX_ACT_GESTURE ? 0x33 : t == MX_ACT_DEFAULT || t == MX_ACT_CLICK ? 0x22 : 0x23,
-                      t == MX_ACT_CLICK ? a->arg : c);
+        set_reporting(m, c, t == ML_ACT_GESTURE ? 0x33 : t == ML_ACT_DEFAULT || t == ML_ACT_CLICK ? 0x22 : 0x23,
+                      t == ML_ACT_CLICK ? a->arg : c);
     }
-    for (i = 0; i < MX_G_COUNT; i++)
+    for (i = 0; i < ML_G_COUNT; i++)
         copy_act(&m->gest[i], &cfg.gesture[i]);
     m->g_cid = 0;                   /* the held gesture button may have been reassigned */
 }
@@ -605,14 +605,14 @@ static void wheel_toggle(struct mouse *m)
 static void unlink_status(struct mouse *m)
 {
     char path[1024];
-    snprintf(path, sizeof path, "%s/status-%s", mx_dir(), m->id);
+    snprintf(path, sizeof path, "%s/status-%s", ml_dir(), m->id);
     unlink(path);
 }
 
 /* m: write status-<id> (or unlink it if m is not set up). m == 0: write the global status. */
 static void save(struct mouse *m)
 {
-    mx_status s;
+    ml_status s;
     struct mouse *x, *b;
     unsigned last = 0;
 
@@ -627,7 +627,7 @@ static void save(struct mouse *m)
     if (m) {
         memcpy(s.name, &m->st, sizeof m->st);
         s.connected = 1;
-        mx_status_save(m->id, &s);
+        ml_status_save(m->id, &s);
         return;
     }
     for (;;) {                      /* devices, in match order */
@@ -637,10 +637,10 @@ static void save(struct mouse *m)
                 b = x;
         if (!b)
             break;
-        memcpy(s.devices[s.ndevices++], b->id, MX_ID_LEN);
+        memcpy(s.devices[s.ndevices++], b->id, ML_ID_LEN);
         last = b->seq;
     }
-    mx_status_save(NULL, &s);
+    ml_status_save(NULL, &s);
 }
 
 static void do_exit(void)
@@ -658,7 +658,7 @@ static void do_exit(void)
     pid = 0;
     refresh_perms();
     save(0);
-    mx_notify(MX_NOTE_STATUS);
+    ml_notify(ML_NOTE_STATUS);
     exit(0);
 }
 
@@ -682,7 +682,7 @@ static void work(void *info)
         FOR_MICE(m)
             if (m->pend)
                 break;
-        if (m < mice + MX_MAX_DEVICES) {
+        if (m < mice + ML_MAX_DEVICES) {
             unsigned p = m->pend;
             if (p & P_SETUP) {
                 m->pend &= ~P_SETUP;
@@ -713,7 +713,7 @@ static void work(void *info)
         }
     }
     if (note)
-        mx_notify(MX_NOTE_STATUS);
+        ml_notify(ML_NOTE_STATUS);
 }
 
 /* ---------------------------------------------------------------- callbacks */
@@ -731,23 +731,23 @@ static long long prop(IOHIDDeviceRef d, CFStringRef key)
 static void make_id(IOHIDDeviceRef d, char *id)
 {
     char s[128], *p, c;
-    int n = snprintf(id, MX_ID_LEN, "%04x-", (unsigned)prop(d, CFSTR(kIOHIDProductIDKey)) & 0xFFFF);
+    int n = snprintf(id, ML_ID_LEN, "%04x-", (unsigned)prop(d, CFSTR(kIOHIDProductIDKey)) & 0xFFFF);
     CFTypeRef sn = IOHIDDeviceGetProperty(d, CFSTR(kIOHIDSerialNumberKey));
     if (!sn || CFGetTypeID(sn) != CFStringGetTypeID() ||
         !CFStringGetCString((CFStringRef)sn, s, sizeof s, kCFStringEncodingUTF8))
         s[0] = 0;
-    for (p = s; (c = *p) && n < MX_ID_LEN - 1; p++)
+    for (p = s; (c = *p) && n < ML_ID_LEN - 1; p++)
         if ((unsigned)(c - '0') < 10 || (unsigned)((c | 0x20) - 'a') < 26)
             id[n++] = c | 0x20;     /* digits already have bit 5 set */
     id[n] = 0;
     if (n == 5)
-        snprintf(id + 5, MX_ID_LEN - 5, "%08x", (unsigned)prop(d, CFSTR(kIOHIDLocationIDKey)));
+        snprintf(id + 5, ML_ID_LEN - 5, "%08x", (unsigned)prop(d, CFSTR(kIOHIDLocationIDKey)));
 }
 
 static void matched(void *ctx, IOReturn res, void *sender, IOHIDDeviceRef d)
 {
     struct mouse *m, *f = 0;
-    char id[MX_ID_LEN];
+    char id[ML_ID_LEN];
     if (prop(d, CFSTR(kIOHIDPrimaryUsagePageKey)) != 1 || prop(d, CFSTR(kIOHIDPrimaryUsageKey)) != 2)
         return;
     make_id(d, id);
@@ -759,10 +759,10 @@ static void matched(void *ctx, IOReturn res, void *sender, IOHIDDeviceRef d)
     }
     LOG("match %s\n", id);
     if (!f)
-        return;                     /* MX_MAX_DEVICES already open */
+        return;                     /* ML_MAX_DEVICES already open */
     f->idx = (uint8_t)(f - mice);
     f->dev = (IOHIDDeviceRef)CFRetain(d);
-    memcpy(f->id, id, MX_ID_LEN);
+    memcpy(f->id, id, ML_ID_LEN);
     f->seq = ++seqno;
     post(f, P_SETUP);
 }
@@ -808,8 +808,8 @@ int daemon_main(int v)
     CFDictionaryRef match;
 
     verbose = v;
-    mkdir(mx_dir(), 0700);
-    snprintf(path, sizeof path, "%s/lock", mx_dir());
+    mkdir(ml_dir(), 0700);
+    snprintf(path, sizeof path, "%s/lock", ml_dir());
     if (open(path, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0600) < 0)
         return 0;                   /* another daemon holds the lock */
     pid = getpid();
@@ -821,7 +821,7 @@ int daemon_main(int v)
     CFRunLoopAddSource(rl, work_src, kCFRunLoopDefaultMode);
 
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), 0, reload_cb,
-                                    CFSTR(MX_NOTE_RELOAD), 0, CFNotificationSuspensionBehaviorDeliverImmediately);
+                                    CFSTR(ML_NOTE_RELOAD), 0, CFNotificationSuspensionBehaviorDeliverImmediately);
 
     for (i = 0; i < 2; i++) {
         dispatch_source_t s;

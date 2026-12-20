@@ -1,13 +1,13 @@
 /* main.c - mode dispatch. DESIGN.md section 9.3. */
-#include "mxlite.h"
+#include "mouselet.h"
 
 #include <string.h>
 #include <unistd.h>
 
-#ifndef MX_VERSION
-#define MX_VERSION "dev"
+#ifndef ML_VERSION
+#define ML_VERSION "dev"
 #endif
-static const char VERSION_LINE[] = "MXLite " MX_VERSION "\n";
+static const char VERSION_LINE[] = "Mouselet " ML_VERSION "\n";
 
 int main(int argc, char **argv)
 {

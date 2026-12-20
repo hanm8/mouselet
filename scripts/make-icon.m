@@ -1,5 +1,5 @@
-// make-icon.m - draws the MXLite app icon into an .iconset folder.
-// Build and run through `make icon`; the result res/MXLite.icns is kept in the project.
+// make-icon.m - draws the Mouselet app icon into an .iconset folder.
+// Build and run through `make icon`; the result res/Mouselet.icns is kept in the project.
 #import <Cocoa/Cocoa.h>
 
 static void draw(CGFloat s)

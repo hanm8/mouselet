@@ -18,15 +18,15 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "mxlite.h"
+#include "mouselet.h"
 
 #define C(n) ((Class)objc_getClass(#n))
-#ifndef MX_LAUNCHCTL                 /* test builds may point this at a fake */
-#define MX_LAUNCHCTL "/bin/launchctl"
+#ifndef ML_LAUNCHCTL                 /* test builds may point this at a fake */
+#define ML_LAUNCHCTL "/bin/launchctl"
 #endif
 #define NG 8                         /* index of the first gesture popup in P[] / L[] / Act[] */
-#define NP (NG + MX_G_COUNT)
-#define MODS (MX_MOD_SHIFT | MX_MOD_CTRL | MX_MOD_ALT | MX_MOD_CMD | MX_MOD_FN)
+#define NP (NG + ML_G_COUNT)
+#define MODS (ML_MOD_SHIFT | ML_MOD_CTRL | ML_MOD_ALT | ML_MOD_CMD | ML_MOD_FN)
 #define U __unsafe_unretained
 
 extern char **environ;
@@ -64,12 +64,12 @@ static NSAlert *Alert;                   /* the recording sheet while it is up *
 static id Mon;
 static U id Tick;
 static U id V[NV], P[NP], L[NP];
-static mx_action Act[NP];                /* committed action of each popup */
-static uint16_t Cid[MX_MAX_BUTTONS];
+static ml_action Act[NP];                /* committed action of each popup */
+static uint16_t Cid[ML_MAX_BUTTONS];
 static int NB, RecIdx, Recorded, ShowPerm[2];
-static mx_config Cfg;                    /* selected mouse's config (template if it has none) */
-static mx_status St, G;                  /* selected mouse's status; global status */
-static char Sel[MX_ID_LEN];              /* selected mouse id, "" if none (section 11.5) */
+static ml_config Cfg;                    /* selected mouse's config (template if it has none) */
+static ml_status St, G;                  /* selected mouse's status; global status */
+static char Sel[ML_ID_LEN];              /* selected mouse id, "" if none (section 11.5) */
 static int Loaded, Conn;
 static CGFloat Top, Hgt;
 static char Exe[PATH_MAX], Plist[PATH_MAX], Dom[24], Svc[2][48];
@@ -150,14 +150,14 @@ static void lctl(const char *a, const char *b, const char *c)
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
     posix_spawn_file_actions_adddup2(&fa, 1, 2);
-    if (!posix_spawn(&pid, MX_LAUNCHCTL, &fa, NULL, argv, environ))
+    if (!posix_spawn(&pid, ML_LAUNCHCTL, &fa, NULL, argv, environ))
         waitpid(pid, &st, 0);
     posix_spawn_file_actions_destroy(&fa);
 }
 
 /* LaunchAgents (sections 4.3, 12.1): agent a = 0 is the daemon, 1 the menu bar icon. Their
    plists differ only in the label and the argument, which is the label's last part. */
-static const char *const Lbl[2] = { MX_AGENT_LABEL, MX_MENUBAR_LABEL };
+static const char *const Lbl[2] = { ML_AGENT_LABEL, ML_MENUBAR_LABEL };
 
 static const char *plist(int a)
 {
@@ -183,8 +183,8 @@ static int plist_text(char *buf, int cap, int a)
         "<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n"
         "<key>ProcessType</key><string>Interactive</string>\n"
         "<key>LimitLoadToSessionType</key><string>Aqua</string>\n"
-        "<key>AssociatedBundleIdentifiers</key><string>" MX_BUNDLE_ID "</string>\n"
-        "</dict></plist>\n", Lbl[a], esc, Lbl[a] + sizeof "com.mxlite." - 1);
+        "<key>AssociatedBundleIdentifiers</key><string>" ML_BUNDLE_ID "</string>\n"
+        "</dict></plist>\n", Lbl[a], esc, Lbl[a] + sizeof "com.mouselet." - 1);
 }
 
 /* 1 if the plist on disk is exactly what we would write. */
@@ -256,7 +256,7 @@ static const char *sid(void) { return Sel[0] ? Sel : NULL; }
 /* The selected mouse's config, else the global template (section 11.2). */
 static void load_cfg(void)
 {
-    Loaded = !mx_config_load(sid(), &Cfg) || !mx_config_load(NULL, &Cfg);
+    Loaded = !ml_config_load(sid(), &Cfg) || !ml_config_load(NULL, &Cfg);
 }
 
 /* One item per connected mouse in G (sections 11.5, 12.2): its name, " 2", " 3" for equal names
@@ -265,10 +265,10 @@ static void load_cfg(void)
 static int lines(U id p, int menu)
 {
     int n = running() ? G.ndevices : 0;
-    char nm[MX_MAX_DEVICES][48], t[80];
+    char nm[ML_MAX_DEVICES][48], t[80];
     for (int i = 0; i < n; i++) {
         char dup[3] = " 1";
-        mx_status_load(G.devices[i], &St);
+        ml_status_load(G.devices[i], &St);
         strcpy(nm[i], St.name[0] ? St.name : G.devices[i]);
         for (int j = 0; j < i; j++) dup[1] += !strcmp(nm[j], nm[i]);
         snprintf(t, sizeof t, menu && St.battery >= 0 ? "%s%s  %d%%%s" : "%s%s", nm[i],
@@ -295,7 +295,7 @@ static void devs(void)
     [p selectItemWithTag:k];
     [p setHidden:n < 2];
     [V[V_NAME] setHidden:n > 1];
-    mx_status_load(sid(), &St);
+    ml_status_load(sid(), &St);
 }
 
 /* ---------- actions in popups (section 7.3) ---------- */
@@ -305,9 +305,9 @@ static const char *const ItemName[12] = {
     "Show Desktop", "Desktop left", "Desktop right", "Toggle wheel mode", "Gesture (hold and move)"
 };
 static const uint8_t ItemType[12] = {
-    MX_ACT_DEFAULT, MX_ACT_NONE, MX_ACT_CLICK, MX_ACT_CLICK, MX_ACT_CLICK, MX_ACT_MISSION_CONTROL,
-    MX_ACT_APP_EXPOSE, MX_ACT_SHOW_DESKTOP, MX_ACT_DESKTOP_LEFT, MX_ACT_DESKTOP_RIGHT,
-    MX_ACT_WHEEL_TOGGLE, MX_ACT_GESTURE
+    ML_ACT_DEFAULT, ML_ACT_NONE, ML_ACT_CLICK, ML_ACT_CLICK, ML_ACT_CLICK, ML_ACT_MISSION_CONTROL,
+    ML_ACT_APP_EXPOSE, ML_ACT_SHOW_DESKTOP, ML_ACT_DESKTOP_LEFT, ML_ACT_DESKTOP_RIGHT,
+    ML_ACT_WHEEL_TOGGLE, ML_ACT_GESTURE
 };
 #define G_ITEMS 0x7E2u   /* items allowed in gesture popups: 1, 5..10 */
 static const uint16_t ClickCid[3] = { 0x0052, 0x0053, 0x0056 };   /* items 2..4 */
@@ -315,11 +315,11 @@ static const uint16_t ClickCid[3] = { 0x0052, 0x0053, 0x0056 };   /* items 2..4 
 static uint16_t item_arg(int i) { return i >= 2 && i <= 4 ? ClickCid[i - 2] : 0; }
 
 /* Item index for an action, -1 if none (KEY, or a click with no item). */
-static int act_item(const mx_action *a, uint16_t cid)
+static int act_item(const ml_action *a, uint16_t cid)
 {
-    if (a->type == MX_ACT_CLICK && a->arg == cid) return 0;    /* own function == Default */
+    if (a->type == ML_ACT_CLICK && a->arg == cid) return 0;    /* own function == Default */
     for (int i = 0; i < 12; i++)
-        if (ItemType[i] == a->type && a->type != MX_ACT_KEY && item_arg(i) == a->arg)
+        if (ItemType[i] == a->type && a->type != ML_ACT_KEY && item_arg(i) == a->arg)
             return i;
     return -1;
 }
@@ -344,7 +344,7 @@ static const char *key_name(int vk)
 static void fill(int i)
 {
     U id p = P[i];
-    const mx_action *a = &Act[i];
+    const ml_action *a = &Act[i];
     int btn = i < NG, sel;
     uint16_t cid = btn ? Cid[i] : 0;
     char t[64];
@@ -355,20 +355,20 @@ static void fill(int i)
         if ((btn || (G_ITEMS >> k & 1)) && (k != 10 || St.ss_feature) && (!item_arg(k) || item_arg(k) != cid))
             item(p, ItemName[k], k);
     if (sel < 0 || [p indexOfItemWithTag:sel] < 0) {   /* current action has no regular item */
-        if (a->type == MX_ACT_KEY) {                     /* "Keystroke: ⌃⌥⇧⌘X" */
+        if (a->type == ML_ACT_KEY) {                     /* "Keystroke: ⌃⌥⇧⌘X" */
             static const struct { uint32_t m; char s[4]; } Mod[4] = {
-                { MX_MOD_CTRL, "\xE2\x8C\x83" }, { MX_MOD_ALT, "\xE2\x8C\xA5" },
-                { MX_MOD_SHIFT, "\xE2\x87\xA7" }, { MX_MOD_CMD, "\xE2\x8C\x98" } };
+                { ML_MOD_CTRL, "\xE2\x8C\x83" }, { ML_MOD_ALT, "\xE2\x8C\xA5" },
+                { ML_MOD_SHIFT, "\xE2\x87\xA7" }, { ML_MOD_CMD, "\xE2\x8C\x98" } };
             const char *k = key_name(a->arg);
             char *o = stpcpy(t, "Keystroke: ");
-            if ((a->mods & MX_MOD_FN) && !k) o = stpcpy(o, "fn ");
+            if ((a->mods & ML_MOD_FN) && !k) o = stpcpy(o, "fn ");
             for (int j = 0; j < 4; j++)
                 if (a->mods & Mod[j].m) o = stpcpy(o, Mod[j].s);
             stpcpy(o, a->label[0] ? a->label : k ? k : "?");
         } else if (sel >= 0) {
             strcpy(t, ItemName[sel]);
         } else {
-            mx_action_format(a, t, sizeof t);
+            ml_action_format(a, t, sizeof t);
         }
         item(p, t, 99);
         sel = 99;
@@ -443,7 +443,7 @@ static void layout(void)
 /* Rebuild the button rows if the set of CIDs changed. Returns 1 if it did. */
 static int button_rows(void)
 {
-    uint16_t want[MX_MAX_BUTTONS];
+    uint16_t want[ML_MAX_BUTTONS];
     int n = Conn ? St.nbuttons : Cfg.nbuttons;
     static const struct { uint16_t cid; char s[18]; } Name[] = {
         { 0x0052, "Middle button" }, { 0x0053, "Back button" }, { 0x0056, "Forward button" },
@@ -453,7 +453,7 @@ static int button_rows(void)
         { 0x005B, "Wheel tilt left" }, { 0x005D, "Wheel tilt right" },
         { 0x01A0, "Haptic button" } };
     char b[18];
-    if (n > MX_MAX_BUTTONS) n = MX_MAX_BUTTONS;
+    if (n > ML_MAX_BUTTONS) n = ML_MAX_BUTTONS;
     for (int i = 0; i < n; i++) want[i] = Conn ? St.buttons[i] : Cfg.buttons[i].cid;
     if (n == NB && !memcmp(want, Cid, n * sizeof *want)) return 0;
     for (int i = 0; i < NB; i++) {
@@ -494,7 +494,7 @@ static void values(void)
     [V[V_SDPI] setMinValue:has ? St.dpi_min : 200];
     [V[V_SDPI] setMaxValue:has ? St.dpi_max : 8000];
     set_slider(V_SDPI, snap(Cfg.dpi ? Cfg.dpi : St.dpi ? St.dpi : 1000));
-    [V[V_PWHEEL] selectItemWithTag:Cfg.wheel_mode ? Cfg.wheel_mode : St.wheel_mode ? St.wheel_mode : MX_WHEEL_SMART];
+    [V[V_PWHEEL] selectItemWithTag:Cfg.wheel_mode ? Cfg.wheel_mode : St.wheel_mode ? St.wheel_mode : ML_WHEEL_SMART];
     set_slider(V_SSS, Loaded && Cfg.wheel_mode ? Cfg.ss_threshold :
                       St.ss_threshold ? St.ss_threshold : Cfg.ss_threshold);
     set_slider(V_STQ, Cfg.wheel_torque ? Cfg.wheel_torque : St.wheel_torque ? St.wheel_torque : 50);
@@ -505,7 +505,7 @@ static void values(void)
             if (Cfg.buttons[j].cid == Cid[i]) Act[i] = Cfg.buttons[j].act;
         fill(i);
     }
-    for (int g = 0; g < MX_G_COUNT; g++) {
+    for (int g = 0; g < ML_G_COUNT; g++) {
         Act[NG + g] = Cfg.gesture[g];
         fill(NG + g);
     }
@@ -518,12 +518,12 @@ static void states(void)
     int wheel = Conn && St.ss_feature, mode = wheel_sel(), gest = 0;
     en(V[V_SDPI], V[V_LDPI], V[V_VDPI], Conn && St.dpi_max > 0);
     en(V[V_PWHEEL], V[V_LWHEEL], nil, wheel);
-    en(V[V_SSS], V[V_LSS], V[V_VSS], wheel && mode == MX_WHEEL_SMART);
-    en(V[V_STQ], V[V_LTQ], V[V_VTQ], Conn && St.torque_cap && mode != MX_WHEEL_FREE);
+    en(V[V_SSS], V[V_LSS], V[V_VSS], wheel && mode == ML_WHEEL_SMART);
+    en(V[V_STQ], V[V_LTQ], V[V_VTQ], Conn && St.torque_cap && mode != ML_WHEEL_FREE);
     en(V[V_INV], nil, nil, Conn && St.invert_cap);
     for (int i = 0; i < NB; i++) {
         en(P[i], L[i], nil, Conn);
-        gest |= Act[i].type == MX_ACT_GESTURE;
+        gest |= Act[i].type == ML_ACT_GESTURE;
     }
     for (int g = NG; g < NP; g++) en(P[g], L[g], nil, Conn && gest);
 }
@@ -550,7 +550,7 @@ static int perms(void)
        seeing "denied", so a fresh daemon reporting perm_input=1 is the reliable signal. */
     want[0] = !G.perm_input &&
               IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted;
-    want[1] = mx_config_needs_post(&Cfg) &&
+    want[1] = ml_config_needs_post(&Cfg) &&
               IOHIDCheckAccess(kIOHIDRequestTypePostEvent) != kIOHIDAccessTypeGranted;
     flipped = ShowPerm[0] && !want[0];
     for (int i = 0; i < 2; i++)
@@ -573,14 +573,14 @@ static int perms(void)
 
 /* Save c as the selected mouse's config, tell the daemon (sections 7.4, 11.5). Its autostart
    and menubar lines only count in the global file, written here when no mouse is selected. */
-static void commit(mx_config *c)
+static void commit(ml_config *c)
 {
     c->autostart = on(V_AUTO);
     c->menubar = on(V_BAR);
     Cfg = *c;
     Loaded = 1;
-    mx_config_save(sid(), c);
-    mx_notify(MX_NOTE_RELOAD);
+    ml_config_save(sid(), c);
+    ml_notify(ML_NOTE_RELOAD);
     states();
     perms();
 }
@@ -588,10 +588,10 @@ static void commit(mx_config *c)
 /* Build the complete config from the controls. */
 static void save(void)
 {
-    mx_config c = Cfg;
+    ml_config c = Cfg;
     if (Conn) {
         c.dpi = St.dpi_max > 0 ? ival(V_SDPI) : 0;
-        c.wheel_mode = St.ss_feature ? wheel_sel() : MX_WHEEL_KEEP;
+        c.wheel_mode = St.ss_feature ? wheel_sel() : ML_WHEEL_KEEP;
         c.ss_threshold = ival(V_SSS);
         c.wheel_torque = St.torque_cap ? ival(V_STQ) : 0;
         c.wheel_invert = St.invert_cap ? on(V_INV) : -1;
@@ -620,13 +620,13 @@ static void rec_key(U NSEvent *e)
 {
     int vk = [e keyCode];
     uint32_t m = (uint32_t)[e modifierFlags] & MODS;
-    mx_action *a = &Act[RecIdx];
+    ml_action *a = &Act[RecIdx];
     const char *k;
     if (vk > 127) return;
-    if (vk < 96) m &= ~MX_MOD_FN;                     /* fn kept only for 96..126 */
+    if (vk < 96) m &= ~ML_MOD_FN;                     /* fn kept only for 96..126 */
     if (vk != 53 || m) {                              /* Escape alone aborts */
         memset(a, 0, sizeof *a);
-        a->type = MX_ACT_KEY;
+        a->type = ML_ACT_KEY;
         a->arg = (uint16_t)vk;
         a->mods = m;
         if ((k = key_name(vk))) {
@@ -679,9 +679,9 @@ static void status_note(CFNotificationCenterRef c, void *o, CFNotificationName n
 static void restore(void)
 {
     if ([alert(@"Restore default settings?", @"Restore Defaults") runModal] != NSAlertFirstButtonReturn) return;
-    mx_config c = Cfg;
+    ml_config c = Cfg;
     c.dpi = Conn ? St.dpi_default : 0;
-    c.wheel_mode = MX_WHEEL_SMART;
+    c.wheel_mode = ML_WHEEL_SMART;
     c.ss_threshold = 12;
     c.wheel_torque = 0;
     c.wheel_invert = 0;
@@ -689,7 +689,7 @@ static void restore(void)
     c.nbuttons = NB;
     for (int i = 0; i < NB; i++) c.buttons[i].cid = Cid[i];
     memset(c.gesture, 0, sizeof c.gesture);
-    for (int g = 0; g < MX_G_COUNT; g++) c.gesture[g].type = MX_ACT_NONE;
+    for (int g = 0; g < ML_G_COUNT; g++) c.gesture[g].type = ML_ACT_NONE;
     commit(&c);
     values();
     states();
@@ -718,12 +718,12 @@ static void open_settings(void)
 /* Section 12.2: the menu is rebuilt from the status files each time it opens; nothing else runs. */
 - (void)menuNeedsUpdate:(U NSMenu *)m
 {
-    mx_status_load(NULL, &G);
+    ml_status_load(NULL, &G);
     [m removeAllItems];
     if (!lines(m, 1))
         mi(m, running() ? "No mouse connected" : "Background service is not running", 0);
     [m addItem:[C(NSMenuItem) separatorItem]];
-    mi(m, "Open MXLite Settings\xE2\x80\xA6", A_OPEN << 5);
+    mi(m, "Open Mouselet Settings\xE2\x80\xA6", A_OPEN << 5);
     mi(m, "Hide Menu Bar Icon", A_AUTO << 5 | 1);     /* = "Show in menu bar" turned off */
 }
 - (void)applicationDidFinishLaunching:(id)n
@@ -732,11 +732,11 @@ static void open_settings(void)
     [W center];
     [W makeKeyAndOrderFront:nil];
     [[C(NSApplication) sharedApplication] activateIgnoringOtherApps:YES];
-    mx_notify(MX_NOTE_RELOAD);
+    ml_notify(ML_NOTE_RELOAD);
 }
 - (void)refresh
 {
-    mx_status_load(NULL, &G);
+    ml_status_load(NULL, &G);
     devs();
     header();
     int rebuilt = button_rows();
@@ -785,11 +785,11 @@ static void open_settings(void)
         [self refresh];
         return;
     case A_AUTO: {                    /* only the global config (sections 11.5, 12.3); i = agent */
-        mx_config g;
+        ml_config g;
         int v = [c state] == NSControlStateValueOn;
-        mx_config_load(NULL, &g);
+        ml_config_load(NULL, &g);
         *(i ? &g.menubar : &g.autostart) = v;
-        mx_config_save(NULL, &g);
+        ml_config_save(NULL, &g);
         if (v) agent_up(i); else agent_remove(i);
         if (Bar) exit(0);             /* "Hide Menu Bar Icon": the bootout has normally ended us */
         return;
@@ -814,7 +814,7 @@ static int app_main(int icon)
     if (!dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_NOW)) return 1;
     @autoreleasepool {
         U NSApplication *app = [C(NSApplication) sharedApplication];
-        static const char *const gname[MX_G_COUNT] = { "Tap", "Move up", "Move down", "Move left", "Move right" };
+        static const char *const gname[ML_G_COUNT] = { "Tap", "Move up", "Move down", "Move left", "Move right" };
 
         paths();
         D = [MXUI new];
@@ -824,7 +824,7 @@ static int app_main(int icon)
             [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
             Bar = [[C(NSStatusBar) systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
             [[Bar button] setImage:[C(NSImage) imageWithSystemSymbolName:@"computermouse"
-                                                accessibilityDescription:@"MXLite"]];
+                                                accessibilityDescription:@"Mouselet"]];
             NSMenu *m = [[C(NSMenu) alloc] initWithTitle:@""];
             [m setDelegate:(id)D];
             [Bar setMenu:m];
@@ -836,14 +836,14 @@ static int app_main(int icon)
                        out the menu bar agent (launchd kills the job's group) spares this window */
 
         /* 1. config and status; 2. LaunchAgents (sections 7.5, 12.3) */
-        Loaded = !mx_config_load(NULL, &Cfg);   /* global: autostart, menubar, and the template */
-        mx_status_load(NULL, &G);
+        Loaded = !ml_config_load(NULL, &Cfg);   /* global: autostart, menubar, and the template */
+        ml_status_load(NULL, &G);
         for (int a = 0; a < 2; a++)
             if (a ? Cfg.menubar : Cfg.autostart) agent_up(a);
 
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSMenu *bar = [[C(NSMenu) alloc] initWithTitle:@""];
-        menu(bar, @"MXLite", @"Quit MXLite", @selector(terminate:), @"q");
+        menu(bar, @"Mouselet", @"Quit Mouselet", @selector(terminate:), @"q");
         menu(bar, @"File", @"Close Window", @selector(performClose:), @"w");
         [app setMainMenu:bar];
 
@@ -852,7 +852,7 @@ static int app_main(int icon)
                                                      NSWindowStyleMaskMiniaturizable
                                              backing:NSBackingStoreBuffered defer:YES];
         [W setReleasedWhenClosed:NO];
-        [W setTitle:@"MXLite"];
+        [W setTitle:@"Mouselet"];
 
         for (int i = 0; i < NV; i++) {
             V[i] = mk(VT[i].kind, VT[i].act, VT[i].tag, VT[i].text, [W contentView]);
@@ -863,10 +863,10 @@ static int app_main(int icon)
         [V[V_SSS] setMaxValue:50];
         set_on(V_AUTO, Cfg.autostart);
         set_on(V_BAR, Cfg.menubar);
-        item(V[V_PWHEEL], "SmartShift (automatic)", MX_WHEEL_SMART);
-        item(V[V_PWHEEL], "Ratchet", MX_WHEEL_RATCHET);
-        item(V[V_PWHEEL], "Free spin", MX_WHEEL_FREE);
-        for (int g = 0; g < MX_G_COUNT; g++) {
+        item(V[V_PWHEEL], "SmartShift (automatic)", ML_WHEEL_SMART);
+        item(V[V_PWHEEL], "Ratchet", ML_WHEEL_RATCHET);
+        item(V[V_PWHEEL], "Free spin", ML_WHEEL_FREE);
+        for (int g = 0; g < ML_G_COUNT; g++) {
             L[NG + g] = mk(K_LABEL, 0, 0, gname[g], [W contentView]);
             P[NG + g] = mk(K_POPUP, A_PICK, NG + g, NULL, [W contentView]);
         }
@@ -880,7 +880,7 @@ static int app_main(int icon)
         perms();                         /* 3. Input Monitoring, 4. Accessibility */
 
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, status_note,
-                                        CFSTR(MX_NOTE_STATUS), NULL,
+                                        CFSTR(ML_NOTE_STATUS), NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
         [app run];
     }

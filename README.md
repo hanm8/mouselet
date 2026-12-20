@@ -1,9 +1,9 @@
-# MXLite
+# Mouselet
 
 A tiny replacement for Logitech Options+ on macOS. One 58 KB executable is the background service, the
 settings window and the menu bar icon.
 
-Not affiliated with or endorsed by Logitech. "Logitech", "MX" and "LIFT" are trademarks of their owner.
+Not affiliated with or endorsed by Logitech. Logitech, Logi Options+, MX Anywhere and LIFT are trademarks of Logitech; they are used here only to say which mice the app works with.
 
 ## What it does
 
@@ -34,41 +34,41 @@ Measured on an Apple Silicon Mac, macOS 27:
 
 Not supported yet: Bolt and Unifying USB receivers, keyboards, per-app profiles, Intel Macs.
 
-Quit Logi Options+ before using MXLite; the two would fight over the mouse.
+Quit Logi Options+ before using Mouselet; the two would fight over the mouse.
 
 ## Install
 
-1. Download `MXLite.dmg` from the [latest release](../../releases/latest) and open it.
-2. Drag `MXLite.app` onto the `Applications` shortcut in the window.
+1. Download `Mouselet.dmg` from the [latest release](../../releases/latest) and open it.
+2. Drag `Mouselet.app` onto the `Applications` shortcut in the window.
 3. The app is not notarized by Apple, so macOS blocks it on first open. Either right-click the app and
    choose **Open**, or run:
    ```
-   xattr -dr com.apple.quarantine /Applications/MXLite.app
+   xattr -dr com.apple.quarantine /Applications/Mouselet.app
    ```
-4. Open MXLite. Click **Grant…** and switch MXLite on under
+4. Open Mouselet. Click **Grant…** and switch Mouselet on under
    System Settings → Privacy & Security → **Input Monitoring**. macOS does not let any app talk to the
    mouse without it. **Accessibility** is only needed if you map a button to a keystroke or to
    desktop switching.
 
-Opening the app installs two per-user login agents (`com.mxlite.daemon`, `com.mxlite.menubar`) in
+Opening the app installs two per-user login agents (`com.mouselet.daemon`, `com.mouselet.menubar`) in
 `~/Library/LaunchAgents`. Both have a checkbox in the settings window.
 
-Settings are plain text files in `~/Library/Application Support/MXLite/`.
+Settings are plain text files in `~/Library/Application Support/Mouselet/`.
 
 ### Uninstall
 
-Turn off both checkboxes in the settings window, then delete `/Applications/MXLite.app` and
-`~/Library/Application Support/MXLite`. From a source checkout, `make uninstall` does the same.
+Turn off both checkboxes in the settings window, then delete `/Applications/Mouselet.app` and
+`~/Library/Application Support/Mouselet`. From a source checkout, `make uninstall` does the same.
 
 ## Build
 
 Needs only the Xcode Command Line Tools.
 
 ```
-make            # builds build/MXLite.app, ad-hoc signed
+make            # builds build/Mouselet.app, ad-hoc signed
 make size       # prints the size and checks the budget
 make install    # copies it to /Applications
-make dmg        # builds build/MXLite.dmg for a release
+make dmg        # builds build/Mouselet.dmg for a release
 ```
 
 An ad-hoc signed app loses its Input Monitoring grant every time it is rebuilt. `make cert` creates a
@@ -88,7 +88,7 @@ builds the image and keeps it as a workflow artifact.
 
 ## How it works
 
-`MXLite --daemon` is plain C that links only CoreFoundation and IOKit and speaks HID++ 2.0 to the mouse.
+`Mouselet --daemon` is plain C that links only CoreFoundation and IOKit and speaks HID++ 2.0 to the mouse.
 The settings window and the menu bar icon are one Objective-C file that loads AppKit at run time, so the
 background service never pays for it. The parts talk through text files and Darwin notifications.
 
