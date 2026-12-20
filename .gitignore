@@ -1,2 +1,8 @@
 build/
 .DS_Store
+
+# Signing and notary secrets: never commit
+*.p8
+*.p12
+*.cer
+*.mobileprovision
