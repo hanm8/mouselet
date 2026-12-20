@@ -24,6 +24,26 @@ jobs:
           fi
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
+      # Signing secrets (all optional; without them the build is ad-hoc signed and not notarized):
+      # DEVID_P12 (base64 .p12 of the Developer ID Application certificate + key), DEVID_P12_PASSWORD,
+      # ASC_KEY_P8 (App Store Connect API key), ASC_KEY_ID, ASC_ISSUER_ID.
+      - name: Load the signing certificate
+        env:
+          DEVID_P12: ${{ secrets.DEVID_P12 }}
+          DEVID_P12_PASSWORD: ${{ secrets.DEVID_P12_PASSWORD }}
+        run: |
+          if [ -z "$DEVID_P12" ]; then echo "::warning::no DEVID_P12 secret: ad-hoc signed, not notarized"; exit 0; fi
+          kc="$RUNNER_TEMP/signing.keychain-db"; kp="$(uuidgen)"
+          security create-keychain -p "$kp" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kp" "$kc"
+          printf '%s' "$DEVID_P12" | base64 -D > "$RUNNER_TEMP/devid.p12"
+          security import "$RUNNER_TEMP/devid.p12" -k "$kc" -P "$DEVID_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/devid.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+
       - name: Build
         run: |
           test "$(uname -m)" = arm64
@@ -31,6 +51,26 @@ jobs:
           build/Mouselet.app/Contents/MacOS/Mouselet --version
           make size VERSION="$VERSION" || echo "::warning::size or library check failed, see the log"
           shasum -a 256 build/Mouselet.dmg | tee build/Mouselet.dmg.sha256
+
+      - name: Notarize
+        if: env.SIGNED == '1'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          export NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$ASC_KEY_P8" > "$NOTARY_KEY"; chmod 600 "$NOTARY_KEY"
+          make notarize VERSION="$VERSION"
+          rm -f "$NOTARY_KEY"
+          shasum -a 256 build/Mouselet.dmg | tee build/Mouselet.dmg.sha256
+          echo "NOTARIZED=1" >> "$GITHUB_ENV"
+
+      - name: Remove the signing keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12"
 
       - name: Keep the image as an artifact
         uses: actions/upload-artifact@v4
@@ -49,7 +89,11 @@ jobs:
             echo "Download \`Mouselet.dmg\`, open it and drag \`Mouselet.app\` onto the \`Applications\` shortcut."
             echo
             echo "- Apple Silicon only, macOS 13 or later."
-            echo "- Not notarized by Apple: right-click the app and choose **Open** the first time, or run \`xattr -dr com.apple.quarantine /Applications/Mouselet.app\`."
+            if [ "$NOTARIZED" = 1 ]; then
+              echo "- Signed with a Developer ID and notarized by Apple."
+            else
+              echo "- Not notarized: the first time, open it from **System Settings → Privacy & Security → Open Anyway**."
+            fi
             echo "- Grant **Input Monitoring** when the app asks."
             echo
             echo "SHA-256 of \`Mouselet.dmg\`: \`$(cut -d' ' -f1 build/Mouselet.dmg.sha256)\`"
