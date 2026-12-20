@@ -1,6 +1,10 @@
 # Mouselet
 
-A tiny replacement for Logitech Options+ on macOS. One 58 KB executable is the background service, the
+## ⬇️ [**Download Mouselet.dmg from the latest release**](https://github.com/hanm8/mouselet/releases/latest/download/Mouselet.dmg)
+
+**Open the disk image and drag Mouselet onto Applications.** Signed and notarized by Apple; Apple Silicon, macOS 13 or later. All versions: [Releases](https://github.com/hanm8/mouselet/releases).
+
+A tiny replacement for Logitech Options+ on macOS. One 77 KB app is the background service, the
 settings window and the menu bar icon.
 
 Not affiliated with or endorsed by Logitech. Logitech, Logi Options+, MX Anywhere and LIFT are trademarks of Logitech; they are used here only to say which mice the app works with.
@@ -10,7 +14,7 @@ Not affiliated with or endorsed by Logitech. Logitech, Logi Options+, MX Anywher
 - Pointer speed (DPI) per mouse
 - Wheel: SmartShift, free spin or ratchet, ratchet force, reverse scroll direction (on mice that have these)
 - Button remapping: another click, a keystroke, Mission Control, App Exposé, Show Desktop, desktop
-  left/right, wheel-mode toggle, or gestures (hold a button and move)
+  left/right, wheel-mode toggle, horizontal scroll while held, or gestures (hold a button and move)
 - Up to 4 mice at once, each with its own settings
 - Battery level in the settings window and the menu bar menu
 - Optional menu bar icon; optional start at login
@@ -21,7 +25,7 @@ Measured on an Apple Silicon Mac, macOS 27:
 
 | | |
 |---|---|
-| Executable | 58 KB |
+| App | 77 KB (60 KB download), including Apple's signature |
 | Background service | about 2.4 MB with one mouse, 2.6 MB with two; 0% CPU when idle; no wakeups on mouse movement |
 | Menu bar icon (optional) | about 11-19 MB |
 | Settings window | about 26-29 MB, only while it is open |
