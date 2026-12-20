@@ -1,0 +1,93 @@
+# MXLite
+
+A tiny replacement for Logitech Options+ on macOS. One 58 KB executable is the background service, the
+settings window and the menu bar icon.
+
+Not affiliated with or endorsed by Logitech. "Logitech", "MX" and "LIFT" are trademarks of their owner.
+
+## What it does
+
+- Pointer speed (DPI) per mouse
+- Wheel: SmartShift, free spin or ratchet, ratchet force, reverse scroll direction (on mice that have these)
+- Button remapping: another click, a keystroke, Mission Control, App Exposé, Show Desktop, desktop
+  left/right, wheel-mode toggle, or gestures (hold a button and move)
+- Up to 4 mice at once, each with its own settings
+- Battery level in the settings window and the menu bar menu
+- Optional menu bar icon; optional start at login
+
+## Numbers
+
+Measured on an Apple Silicon Mac, macOS 27:
+
+| | |
+|---|---|
+| Executable | 58 KB |
+| Background service | about 2.4 MB with one mouse, 2.6 MB with two; 0% CPU when idle; no wakeups on mouse movement |
+| Menu bar icon (optional) | about 11-19 MB |
+| Settings window | about 26-29 MB, only while it is open |
+
+## Supported
+
+- Apple Silicon Macs, macOS 13 or later
+- Logitech HID++ 2.0 mice connected **directly over Bluetooth**
+- Tested on: MX Anywhere 3S, LIFT
+
+Not supported yet: Bolt and Unifying USB receivers, keyboards, per-app profiles, Intel Macs.
+
+Quit Logi Options+ before using MXLite; the two would fight over the mouse.
+
+## Install
+
+1. Download `MXLite.zip` from the [latest release](../../releases/latest) and unzip it.
+2. Move `MXLite.app` to `/Applications`.
+3. The app is not notarized by Apple, so macOS blocks it on first open. Either right-click the app and
+   choose **Open**, or run:
+   ```
+   xattr -dr com.apple.quarantine /Applications/MXLite.app
+   ```
+4. Open MXLite. Click **Grant…** and switch MXLite on under
+   System Settings → Privacy & Security → **Input Monitoring**. macOS does not let any app talk to the
+   mouse without it. **Accessibility** is only needed if you map a button to a keystroke or to
+   desktop switching.
+
+Opening the app installs two per-user login agents (`com.mxlite.daemon`, `com.mxlite.menubar`) in
+`~/Library/LaunchAgents`. Both have a checkbox in the settings window.
+
+Settings are plain text files in `~/Library/Application Support/MXLite/`.
+
+### Uninstall
+
+Turn off both checkboxes in the settings window, then delete `/Applications/MXLite.app` and
+`~/Library/Application Support/MXLite`. From a source checkout, `make uninstall` does the same.
+
+## Build
+
+Needs only the Xcode Command Line Tools.
+
+```
+make            # builds build/MXLite.app, ad-hoc signed
+make size       # prints the size and checks the budget
+make install    # copies it to /Applications
+```
+
+An ad-hoc signed app loses its Input Monitoring grant every time it is rebuilt. `make cert` creates a
+self-signed code-signing certificate in your login keychain so the grant survives rebuilds; read
+`scripts/make-cert.sh` before running it.
+
+## How it works
+
+`MXLite --daemon` is plain C that links only CoreFoundation and IOKit and speaks HID++ 2.0 to the mouse.
+The settings window and the menu bar icon are one Objective-C file that loads AppKit at run time, so the
+background service never pays for it. The parts talk through text files and Darwin notifications.
+
+The full design, including the protocol details and the measurements behind each decision, is in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+## Status
+
+Early. Known gaps: button presses, gestures and reconnect after sleep have had little real-world testing.
+Please open an issue with your mouse model if something does not work.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
